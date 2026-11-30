@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Statusbar Control Studio — Thermalright Grand Vision 360</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131b31;
+      --border: #243154;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    .wrap {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 500px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    @media (max-width: 960px) {
+      .wrap { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+    }
+    .preview-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+    .preview-frame {
+      width: 460px;
+      height: 460px;
+      max-width: 100%;
+      border-radius: 18px;
+      border: 2px solid var(--border);
+      overflow: hidden;
+      background: #000;
+    }
+    .preview-frame img {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: contain;
+    }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .sub { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+    .section-title {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin: 16px 0 8px;
+    }
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    button, a.btn-link {
+      background: #1b2644;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 13px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    button:hover, a.btn-link:hover { border-color: var(--accent); }
+    button.active {
+      background: #0ea5e9;
+      border-color: #38bdf8;
+      color: #06111f;
+    }
+    .toggles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-top: 8px;
+      font-size: 13px;
+    }
+    label.chk {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .status-banner {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      border: 1px solid var(--border);
+      background: #0f162a;
+    }
+    .status-banner.warn { border-color: var(--warn); color: #fde68a; }
+    .status-banner.ok { border-color: #1d4ed8; }
+    .diag-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .diag-item {
+      background: #0f162a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 12px;
+    }
+    .diag-item strong { display: block; margin-bottom: 3px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card preview-box">
+      <div class="preview-frame">
+        <img id="previewImg" src="/api/stream.mjpeg" alt="480x480 Live Panel Preview" />
+      </div>
+      <div class="btn-row">
+        <a class="btn-link" href="/canvas" target="_blank" rel="noopener">Open Frameless 480x480 (/canvas for TRCC)</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <h1>Thermalright Grand Vision 360 Studio</h1>
+      <p class="sub">480x480 AI Usage &amp; Thinking Status Monitor — Claude Code · Cursor · Antigravity</p>
+
+      <div class="section-title">Output Mode</div>
+      <div class="btn-row" id="modeButtons">
+        <button data-mode="trcc_coexist">TRCC Coexist (Preview / Screen Cast)</button>
+        <button data-mode="direct_hardware">Direct USB (Replace TRCC · 87AD:70DB)</button>
+      </div>
+
+      <div class="section-title">USB Pixel Format (Direct USB)</div>
+      <div class="btn-row" id="usbFormatButtons">
+        <button data-usb-format="jpeg">JPEG (Default)</button>
+        <button data-usb-format="rgb565">RGB565 (LE)</button>
+        <button data-usb-format="rgb565_be">RGB565 (BE)</button>
+      </div>
+
+      <div class="section-title">Layout</div>
+      <div class="btn-row" id="layoutButtons">
+        <button data-layout="terminal">Terminal CLI (Pixel)</button>
+        <button data-layout="overview">3-Tool Overview</button>
+        <button data-layout="focus">Active Focus</button>
+        <button data-layout="hybrid">Hybrid AI + PC</button>
+      </div>
+
+      <div class="section-title">Terminal View Mode</div>
+      <div class="btn-row" id="termViewButtons">
+        <button data-term-view="auto">Auto (1->HUD / 3->List)</button>
+        <button data-term-view="multi">Always 3 Tools</button>
+        <button data-term-view="detail">Always Deep HUD</button>
+      </div>
+
+      <div class="section-title">Theme (ARGB WHITE / Dark)</div>
+      <div class="btn-row" id="themeButtons">
+        <button data-theme="white">White (ARGB WHITE)</button>
+        <button data-theme="dark">Dark</button>
+      </div>
+
+      <div class="section-title">Widgets &amp; Preview</div>
+      <div class="toggles">
+        <label class="chk"><input type="checkbox" id="chkTelemetry" /> Show PC Telemetry</label>
+        <label class="chk"><input type="checkbox" id="chkResets" /> Show Reset Timers</label>
+        <label class="chk"><input type="checkbox" id="chkQuote" /> Show Quote (Idle HUD)</label>
+        <label class="chk"><input type="checkbox" id="chkWindow" /> Borderless 480x480 Window</label>
+      </div>
+
+      <div class="section-title">Live State Simulator (Visual Experimentation)</div>
+      <div class="btn-row" id="simButtons">
+        <button data-preset="none">Live Data (Off)</button>
+        <button data-preset="all_thinking">All Thinking Dots</button>
+        <button data-preset="claude_thinking">Claude Thinking</button>
+        <button data-preset="high_quota">High Quota Alert</button>
+        <button data-preset="mixed_offline">Mixed Offline</button>
+      </div>
+
+      <div class="section-title">Transport &amp; Collector Health</div>
+      <div id="healthBanner" class="status-banner ok">Loading transport status...</div>
+      <div id="collectorGrid" class="diag-grid"></div>
+    </div>
+  </div>
+
+  <script>
+    const previewImg = document.getElementById("previewImg");
+    let pollTimer = null;
+    previewImg.addEventListener("error", () => {
+      if (pollTimer) return;
+      pollTimer = setInterval(() => {
+        previewImg.src = "/api/frame.png?t=" + Date.now();
+      }, 400);
+    });
+
+    async function patchProfile(patch) {
+      const res = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        const p = await res.json();
+        renderProfile(p);
+        refreshHealth();
+      }
+    }
+
+    async function setSim(preset) {
+      const enabled = preset !== "none";
+      const res = await fetch("/api/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled, preset, overrides: {} }),
+      });
+      if (res.ok) {
+        const s = await res.json();
+        renderSim(s);
+        refreshHealth();
+      }
+    }
+
+    function renderProfile(p) {
+      document.querySelectorAll("#modeButtons button").forEach((b) =>
+        b.classList.toggle("active", b.dataset.mode === p.output_mode)
+      );
+      document.querySelectorAll("#usbFormatButtons button").forEach((b) =>
+        b.classList.toggle("active", b.dataset.usbFormat === p.usb_format)
+      );
+      document.querySelectorAll("#layoutButtons button").forEach((b) =>
+        b.classList.toggle("active", b.dataset.layout === p.layout)
+      );
+      document.querySelectorAll("#termViewButtons button").forEach((b) =>
+        b.classList.toggle("active", b.dataset.termView === p.terminal_view)
+      );
+      document.querySelectorAll("#themeButtons button").forEach((b) =>
+        b.classList.toggle("active", b.dataset.theme === p.theme)
+      );
+      document.getElementById("chkTelemetry").checked = !!p.show_pc_telemetry;
+      document.getElementById("chkResets").checked = !!p.show_reset_timers;
+      document.getElementById("chkQuote").checked = !!p.show_terminal_quote;
+      document.getElementById("chkWindow").checked = !!p.show_preview_window;
+    }
+
+    function renderSim(s) {
+      const activePreset = s.enabled ? s.preset : "none";
+      document.querySelectorAll("#simButtons button").forEach((b) =>
+        b.classList.toggle("active", b.dataset.preset === activePreset)
+      );
+    }
+
+    async function refreshAll() {
+      const [pRes, sRes] = await Promise.all([fetch("/api/profile"), fetch("/api/state")]);
+      if (pRes.ok) renderProfile(await pRes.json());
+      if (sRes.ok) {
+        const st = await sRes.json();
+        renderSim(st.simulation);
+      }
+      await refreshHealth();
+    }
+
+    async function refreshHealth() {
+      const hRes = await fetch("/api/health");
+      if (!hRes.ok) return;
+      const h = await hRes.json();
+      const t = h.transport;
+      const banner = document.getElementById("healthBanner");
+      banner.className = "status-banner " + (t.fallback_active || t.last_error ? "warn" : "ok");
+      banner.textContent =
+        `Active: ${t.active_mode} (${t.device_label}) · ${t.current_fps} FPS · Frames: ${t.frames_sent}` +
+        (t.last_error ? ` — Note: ${t.last_error}` : "");
+
+      const grid = document.getElementById("collectorGrid");
+      grid.innerHTML = "";
+      for (const [tid, info] of Object.entries(h.collectors || {})) {
+        const div = document.createElement("div");
+        div.className = "diag-item";
+        div.innerHTML = `<strong>${tid}</strong><span>${info.connection} (${info.source_mode})</span>`;
+        grid.appendChild(div);
+      }
+    }
+
+    document.querySelectorAll("#modeButtons button").forEach((b) =>
+      b.addEventListener("click", () => patchProfile({ output_mode: b.dataset.mode }))
+    );
+    document.querySelectorAll("#usbFormatButtons button").forEach((b) =>
+      b.addEventListener("click", () => patchProfile({ usb_format: b.dataset.usbFormat }))
+    );
+    document.querySelectorAll("#layoutButtons button").forEach((b) =>
+      b.addEventListener("click", () => patchProfile({ layout: b.dataset.layout }))
+    );
+    document.querySelectorAll("#termViewButtons button").forEach((b) =>
+      b.addEventListener("click", () => patchProfile({ terminal_view: b.dataset.termView }))
+    );
+    document.querySelectorAll("#themeButtons button").forEach((b) =>
+      b.addEventListener("click", () => patchProfile({ theme: b.dataset.theme }))
+    );
+    document.getElementById("chkTelemetry").addEventListener("change", (e) =>
+      patchProfile({ show_pc_telemetry: e.target.checked })
+    );
+    document.getElementById("chkResets").addEventListener("change", (e) =>
+      patchProfile({ show_reset_timers: e.target.checked })
+    );
+    document.getElementById("chkQuote").addEventListener("change", (e) =>
+      patchProfile({ show_terminal_quote: e.target.checked })
+    );
+    document.getElementById("chkWindow").addEventListener("change", (e) =>
+      patchProfile({ show_preview_window: e.target.checked })
+    );
+    document.querySelectorAll("#simButtons button").forEach((b) =>
+      b.addEventListener("click", () => setSim(b.dataset.preset))
+    );
+
+    refreshAll();
+    setInterval(refreshHealth, 2500);
+  </script>
+</body>
+</html>

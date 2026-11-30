@@ -1,0 +1,22 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# OS / Editor / Backups
+Thumbs.db
+.DS_Store
+*.tmp
+*.bak
+.vscode/
+.idea/
