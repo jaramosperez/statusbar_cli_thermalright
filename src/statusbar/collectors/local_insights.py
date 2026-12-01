@@ -345,8 +345,21 @@ def _parse_jsonl_file_daily(path: Path) -> dict[str, tuple[int, float]]:
 
 RECENT_BUCKETS = 12
 RECENT_BUCKET_SEC = 300
-# Per transcript: (mtime_ns, size, deduplicated [(epoch seconds, tokens, cost)]).
-_RECENT_FILE_CACHE: dict[str, tuple[int, int, list[tuple[float, int, float]]]] = {}
+
+
+class _RecentFileState:
+    """Incremental read state of one transcript (transcripts are append-only)."""
+
+    __slots__ = ("events", "offset", "seen")
+
+    def __init__(self) -> None:
+        self.offset = 0
+        self.seen: set[tuple[str, str]] = set()
+        # Deduplicated in-window usage events: (epoch seconds, tokens, cost).
+        self.events: list[tuple[float, int, float]] = []
+
+
+_RECENT_FILE_CACHE: dict[str, _RecentFileState] = {}
 
 
 def _parse_record_ts(ts: Any) -> float | None:
@@ -361,37 +374,57 @@ def _parse_record_ts(ts: Any) -> float | None:
     return parsed.timestamp()
 
 
-def _parse_jsonl_events(path: Path) -> list[tuple[float, int, float]]:
-    events: list[tuple[float, int, float]] = []
-    seen: set[tuple[str, str]] = set()
+def _recent_event(line: bytes, seen: set[tuple[str, str]]) -> tuple[float, int, float] | None:
+    if b'"usage"' not in line:
+        return None
     try:
-        with path.open("r", encoding="utf-8", errors="ignore") as handle:
-            for line in handle:
-                if '"usage"' not in line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(rec, dict):
-                    continue
-                msg = rec.get("message")
-                msg_id = msg.get("id") if isinstance(msg, dict) else None
-                if isinstance(msg_id, str) and msg_id:
-                    req = rec.get("requestId")
-                    key = (msg_id, req if isinstance(req, str) else "")
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                ts = _parse_record_ts(rec.get("timestamp"))
-                if ts is None:
-                    continue
-                tokens, cost = _extract_tokens_and_cost(rec)
-                if tokens > 0 or cost > 0.0:
-                    events.append((ts, tokens, cost))
+        rec = json.loads(line.decode("utf-8", errors="ignore"))
+    except ValueError:
+        return None
+    if not isinstance(rec, dict):
+        return None
+    msg = rec.get("message")
+    msg_id = msg.get("id") if isinstance(msg, dict) else None
+    if isinstance(msg_id, str) and msg_id:
+        req = rec.get("requestId")
+        key = (msg_id, req if isinstance(req, str) else "")
+        if key in seen:
+            return None
+        seen.add(key)
+    ts = _parse_record_ts(rec.get("timestamp"))
+    if ts is None:
+        return None
+    tokens, cost = _extract_tokens_and_cost(rec)
+    if tokens > 0 or cost > 0.0:
+        return (ts, tokens, cost)
+    return None
+
+
+def _read_appended_events(path: Path, state: _RecentFileState) -> None:
+    """Parse only the bytes appended since the last read. A trailing line without a
+    newline is consumed only if it is complete JSON (otherwise it is re-read later)."""
+    try:
+        with path.open("rb") as handle:
+            handle.seek(state.offset)
+            chunk = handle.read()
     except OSError:
-        return []
-    return events
+        return
+    end = chunk.rfind(b"\n") + 1
+    lines = chunk[:end].split(b"\n")
+    tail = chunk[end:]
+    if tail.strip():
+        try:
+            json.loads(tail.decode("utf-8", errors="ignore"))
+        except ValueError:
+            tail = b""
+        else:
+            lines.append(tail)
+            end = len(chunk)
+    state.offset += end
+    for line in lines:
+        event = _recent_event(line, state.seen)
+        if event is not None:
+            state.events.append(event)
 
 
 def inspect_claude_recent_activity(
@@ -405,6 +438,7 @@ def inspect_claude_recent_activity(
     window = RECENT_BUCKETS * RECENT_BUCKET_SEC
     buckets = [0] * RECENT_BUCKETS
     cost = 0.0
+    visited: set[str] = set()
     try:
         for jsonl in projects_dir.rglob("*.jsonl"):
             try:
@@ -414,20 +448,24 @@ def inspect_claude_recent_activity(
             if st.st_mtime < now_ts - window:
                 continue
             key = str(jsonl)
-            cached = _RECENT_FILE_CACHE.get(key)
-            if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
-                events = cached[2]
-            else:
-                events = _parse_jsonl_events(jsonl)
-                _RECENT_FILE_CACHE[key] = (st.st_mtime_ns, st.st_size, events)
-            for ts, tokens, ev_cost in events:
+            visited.add(key)
+            state = _RECENT_FILE_CACHE.get(key)
+            if state is None or st.st_size < state.offset:  # new or truncated
+                state = _RECENT_FILE_CACHE[key] = _RecentFileState()
+            if st.st_size > state.offset:
+                _read_appended_events(jsonl, state)
+            # Events only age: once out of the window they never come back.
+            state.events = [e for e in state.events if now_ts - e[0] < window]
+            for ts, tokens, ev_cost in state.events:
                 age = now_ts - ts
-                if age < 0 or age >= window:
+                if age < 0:
                     continue
                 buckets[RECENT_BUCKETS - 1 - int(age // RECENT_BUCKET_SEC)] += tokens
                 cost += ev_cost
     except OSError:
         pass
+    for key in [k for k in _RECENT_FILE_CACHE if k not in visited]:
+        del _RECENT_FILE_CACHE[key]
     return {"activity_buckets": buckets, "cost_last_hour_usd": round(cost, 2)}
 
 

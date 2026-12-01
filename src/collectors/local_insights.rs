@@ -893,13 +893,20 @@ pub struct RecentActivity {
     pub cost_usd: f64,
 }
 
-/// Deduplicated usage events of one transcript: (epoch seconds, tokens, cost).
-type RecentEvents = Vec<(f64, i64, f64)>;
-type RecentFileCache = HashMap<PathBuf, (SystemTime, u64, RecentEvents)>;
-static RECENT_FILE_CACHE: LazyLock<Mutex<RecentFileCache>> =
+/// Incremental read state of one transcript (transcripts are append-only).
+#[derive(Default)]
+struct RecentFileState {
+    offset: u64,
+    seen: std::collections::HashSet<(String, String)>,
+    /// Deduplicated in-window usage events: (epoch seconds, tokens, cost).
+    events: Vec<(f64, i64, f64)>,
+}
+
+static RECENT_FILE_CACHE: LazyLock<Mutex<HashMap<PathBuf, RecentFileState>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Python `datetime.fromisoformat` for transcript timestamps (naive = UTC).
+/// Python `datetime.fromisoformat` for transcript timestamps (naive = UTC). Covers the
+/// forms Claude Code writes (RFC 3339), not every ISO 8601 variant Python accepts.
 fn parse_record_ts(ts: &str) -> Option<f64> {
     if let Ok(dt) = DateTime::parse_from_rfc3339(ts) {
         return Some(dt.timestamp_micros() as f64 / 1e6);
@@ -914,51 +921,68 @@ fn parse_record_ts(ts: &str) -> Option<f64> {
     Some(naive.and_utc().timestamp_micros() as f64 / 1e6)
 }
 
-fn parse_jsonl_events(path: &Path) -> RecentEvents {
-    let mut events = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let Ok(f) = File::open(path) else {
-        return events;
-    };
-    for raw in BufReader::new(f).split(b'\n').map_while(Result::ok) {
-        let line = String::from_utf8_lossy(&raw);
-        if !line.contains("\"usage\"") {
-            continue;
-        }
-        let Ok(rec) = serde_json::from_str::<Value>(&line) else {
-            continue;
-        };
-        if !rec.is_object() {
-            continue;
-        }
-        if let Some(id) = rec
-            .get("message")
-            .and_then(|m| m.get("id"))
+fn recent_event(
+    raw: &[u8],
+    seen: &mut std::collections::HashSet<(String, String)>,
+) -> Option<(f64, i64, f64)> {
+    let line = String::from_utf8_lossy(raw);
+    if !line.contains("\"usage\"") {
+        return None;
+    }
+    let rec = serde_json::from_str::<Value>(&line).ok()?;
+    if !rec.is_object() {
+        return None;
+    }
+    if let Some(id) = rec
+        .get("message")
+        .and_then(|m| m.get("id"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        let req = rec
+            .get("requestId")
             .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
-            let req = rec
-                .get("requestId")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            if !seen.insert((id.to_string(), req)) {
-                continue;
-            }
-        }
-        let Some(ts) = rec
-            .get("timestamp")
-            .and_then(Value::as_str)
-            .and_then(parse_record_ts)
-        else {
-            continue;
-        };
-        let (tokens, cost) = extract_tokens_and_cost(&rec);
-        if tokens > 0 || cost > 0.0 {
-            events.push((ts, tokens, cost));
+            .unwrap_or("")
+            .to_string();
+        if !seen.insert((id.to_string(), req)) {
+            return None;
         }
     }
-    events
+    let ts = rec
+        .get("timestamp")
+        .and_then(Value::as_str)
+        .and_then(parse_record_ts)?;
+    let (tokens, cost) = extract_tokens_and_cost(&rec);
+    (tokens > 0 || cost > 0.0).then_some((ts, tokens, cost))
+}
+
+/// Parse only the bytes appended since the last read. A trailing line without a newline
+/// is consumed only if it is complete JSON (otherwise it is re-read later).
+fn read_appended_events(path: &Path, state: &mut RecentFileState) {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut chunk = Vec::new();
+    let read = File::open(path).and_then(|mut f| {
+        f.seek(SeekFrom::Start(state.offset))?;
+        f.read_to_end(&mut chunk)
+    });
+    if read.is_err() {
+        return;
+    }
+    let mut end = chunk.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+    let mut lines: Vec<&[u8]> = chunk[..end].split(|&b| b == b'\n').collect();
+    let tail = &chunk[end..];
+    if !String::from_utf8_lossy(tail).trim().is_empty()
+        && serde_json::from_str::<Value>(&String::from_utf8_lossy(tail)).is_ok()
+    {
+        lines.push(tail);
+        end = chunk.len();
+    }
+    state.offset += end as u64;
+    for line in lines {
+        if let Some(event) = recent_event(line, &mut state.seen) {
+            state.events.push(event);
+        }
+    }
 }
 
 /// Python `inspect_claude_recent_activity`. `None` when there is no projects directory.
@@ -980,38 +1004,42 @@ pub fn inspect_claude_recent_activity(
     let mut cost = 0.0;
     let mut files = Vec::new();
     collect_jsonl_files(&projects_dir, &mut files);
+    let mut cache = RECENT_FILE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut visited = std::collections::HashSet::new();
     for path in files {
         let Ok(meta) = fs::metadata(&path) else {
             continue;
         };
-        let mtime = meta.modified().unwrap_or(UNIX_EPOCH);
-        let mtime_ts = mtime
+        let mtime_ts = meta
+            .modified()
+            .unwrap_or(UNIX_EPOCH)
             .duration_since(UNIX_EPOCH)
             .map_or(0.0, |d| d.as_secs_f64());
         if mtime_ts < now_ts - window {
             continue;
         }
         let size = meta.len();
-        let mut cache = RECENT_FILE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        let fresh = cache
-            .get(&path)
-            .is_some_and(|(m, s, _)| *m == mtime && *s == size);
-        if !fresh {
-            cache.insert(path.clone(), (mtime, size, parse_jsonl_events(&path)));
+        let state = cache.entry(path.clone()).or_default();
+        if size < state.offset {
+            *state = RecentFileState::default(); // truncated or replaced
         }
-        let Some((_, _, events)) = cache.get(&path) else {
-            continue;
-        };
-        for &(ts, tokens, ev_cost) in events {
+        if size > state.offset {
+            read_appended_events(&path, state);
+        }
+        // Events only age: once out of the window they never come back.
+        state.events.retain(|e| now_ts - e.0 < window);
+        for &(ts, tokens, ev_cost) in &state.events {
             let age = now_ts - ts;
-            if age < 0.0 || age >= window {
+            if age < 0.0 {
                 continue;
             }
             let idx = RECENT_BUCKETS - 1 - (age / RECENT_BUCKET_SEC as f64).floor() as usize;
             out.buckets[idx] += tokens.max(0) as u64;
             cost += ev_cost;
         }
+        visited.insert(path);
     }
+    cache.retain(|k, _| visited.contains(k));
     out.cost_usd = round2(cost);
     Some(out)
 }
@@ -1470,5 +1498,72 @@ mod session_peak_tests {
         let info = inspect_claude_latest_session(Some(&tmp.path().join(".claude")));
         assert_eq!(info.context_tokens_text.as_deref(), Some("120.0K/1M"));
         assert_eq!(info.context_used_percent, Some(12.0));
+    }
+}
+
+#[cfg(test)]
+mod recent_activity_tests {
+    use super::*;
+    use chrono::TimeZone;
+    use std::io::{Seek, SeekFrom, Write};
+
+    fn rec(ts: &str, id: &str) -> String {
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"requestId\":\"r\",\"message\":{{\"id\":\"{id}\",\"model\":\"claude-sonnet-5-5\",\"usage\":{{\"input_tokens\":1000,\"output_tokens\":0}}}}}}\n"
+        )
+    }
+
+    fn touch(path: &Path, at: SystemTime) {
+        fs::OpenOptions::new()
+            .append(true)
+            .open(path)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    }
+
+    #[test]
+    fn reads_only_appended_bytes_and_evicts() {
+        let root = std::env::temp_dir().join(format!("sb-recent-{}", std::process::id()));
+        let proj = root.join("projects").join("repo-r");
+        fs::create_dir_all(&proj).unwrap();
+        let path = proj.join("s.jsonl");
+        let now = Utc.with_ymd_and_hms(2026, 11, 30, 15, 7, 42).unwrap();
+        let now_st = UNIX_EPOCH + std::time::Duration::from_secs(now.timestamp() as u64);
+        let total = |r: Option<RecentActivity>| r.unwrap().buckets.iter().sum::<u64>();
+
+        let first = rec("2026-11-30T14:00:00Z", "old") + &rec("2026-11-30T15:00:00Z", "a");
+        fs::write(&path, &first).unwrap();
+        touch(&path, now_st);
+        assert_eq!(
+            total(inspect_claude_recent_activity(Some(&root), now)),
+            1000
+        );
+        {
+            let cache = RECENT_FILE_CACHE.lock().unwrap();
+            assert_eq!(cache[&path].events.len(), 1, "only in-window events kept");
+        }
+
+        // Blank the read prefix (same length) and append: must not re-parse it, and must
+        // still dedup against ids seen before.
+        let mut f = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        f.write_all(" ".repeat(first.len() - 1).as_bytes()).unwrap();
+        f.seek(SeekFrom::End(0)).unwrap();
+        f.write_all(
+            (rec("2026-11-30T15:00:00Z", "a") + &rec("2026-11-30T15:05:00Z", "b")).as_bytes(),
+        )
+        .unwrap();
+        drop(f);
+        touch(&path, now_st);
+        assert_eq!(
+            total(inspect_claude_recent_activity(Some(&root), now)),
+            2000
+        );
+
+        // Out of the window: evicted.
+        touch(&path, now_st - std::time::Duration::from_secs(7200));
+        inspect_claude_recent_activity(Some(&root), now);
+        assert!(!RECENT_FILE_CACHE.lock().unwrap().contains_key(&path));
+        let _ = fs::remove_dir_all(&root);
     }
 }
