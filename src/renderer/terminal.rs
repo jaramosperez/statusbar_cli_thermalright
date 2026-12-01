@@ -450,15 +450,19 @@ fn render_single_hud(
         fonts.draw_text_clipped(&mut img, 34, y, &hdr, 21.0, true, pal.coral, 468 - 34);
         draw_vline(&mut img, 18, y + 24, y + 39, pal.muted);
         draw_hline(&mut img, 18, 32, y + 39, pal.muted);
-        let act_detail = details
-            .current_action
-            .as_deref()
-            .unwrap_or("Streaming response");
+        let act_detail = typed_prefix(
+            details
+                .current_action
+                .as_deref()
+                .unwrap_or("Streaming response"),
+            details.last_activity_at,
+            now,
+        );
         fonts.draw_text_clipped(
             &mut img,
             38,
             y + 29,
-            act_detail,
+            &act_detail,
             18.0,
             false,
             pal.secondary,
@@ -631,7 +635,7 @@ fn render_single_hud(
     }
 
     if has_band {
-        draw_activity_band(&mut img, fonts, details, pal);
+        draw_activity_band(&mut img, fonts, details, pal, is_thinking, accent);
     }
 
     // 8. Anchored Bottom: PC Telemetry
@@ -1075,6 +1079,8 @@ fn draw_activity_band(
     fonts: &FontEngine,
     details: &crate::models::ToolDetails,
     pal: &TerminalPalette,
+    is_thinking: bool,
+    accent: Color,
 ) {
     let all = details.activity_buckets.as_deref().unwrap_or(&[]);
     let buckets = &all[all.len().saturating_sub(12)..];
@@ -1088,10 +1094,12 @@ fn draw_activity_band(
         }
         let h = ((BAND_BARS_H * v + peak / 2) / peak).max(1) as i32;
         let x = 44 + i as i32 * 26;
-        let color = if i == buckets.len() - 1 {
-            pal.bar_green
-        } else {
+        let color = if i < buckets.len() - 1 {
             pal.bar_green_dim
+        } else if is_thinking {
+            accent // newest bucket: tool accent while thinking
+        } else {
+            pal.bar_green
         };
         fill_rect(img, x, base_y - h, x + 21, base_y - 1, color);
     }
@@ -1106,4 +1114,48 @@ fn draw_activity_band(
         true,
         pal.gold_label,
     );
+}
+
+/// Typewriter effect: 2 chars + 30 chars/s since the action started (full text when the
+/// start is unknown or in the future). Counts chars, not bytes.
+pub fn typed_prefix(
+    text: &str,
+    last_activity_at: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> String {
+    let Some(start) = last_activity_at else {
+        return text.to_string();
+    };
+    let secs = (now - start).num_microseconds().unwrap_or(i64::MAX) as f64 / 1e6;
+    if secs < 0.0 {
+        return text.to_string();
+    }
+    let shown = (2.0 + 30.0 * secs) as usize;
+    text.chars().take(shown).collect()
+}
+
+#[cfg(test)]
+mod typed_prefix_tests {
+    use super::typed_prefix;
+    use chrono::{Duration, TimeZone, Utc};
+
+    #[test]
+    fn grows_with_time_and_shows_full_text_when_unknown_or_skewed() {
+        let now = Utc.with_ymd_and_hms(2026, 11, 30, 15, 7, 42).unwrap();
+        let text = "Bash: cargo test";
+        assert_eq!(typed_prefix(text, None, now), text);
+        assert_eq!(
+            typed_prefix(text, Some(now - Duration::milliseconds(100)), now),
+            "Bash:"
+        );
+        assert_eq!(
+            typed_prefix(text, Some(now - Duration::seconds(10)), now),
+            text
+        );
+        assert_eq!(
+            typed_prefix(text, Some(now + Duration::seconds(5)), now),
+            text
+        );
+        assert_eq!(typed_prefix("ñandú✓ok", Some(now), now), "ña");
+    }
 }

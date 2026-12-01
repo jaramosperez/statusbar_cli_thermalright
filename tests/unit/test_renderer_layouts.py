@@ -451,3 +451,15 @@ def test_activity_band_only_drawn_when_buckets_exist() -> None:
     ).crop(band_box)
     assert list(quiet.getdata()) != list(no_band.getdata())  # baseline drawn
     assert list(busy.getdata()) != list(quiet.getdata())  # bars drawn
+
+
+def test_typed_prefix() -> None:
+    from statusbar.renderer.layouts.terminal.formatting import typed_prefix
+
+    now = datetime(2026, 11, 30, 15, 7, 42, tzinfo=UTC)
+    text = "Bash: cargo test"  # 16 chars
+    assert typed_prefix(text, None, now) == text
+    assert typed_prefix(text, now - timedelta(seconds=0.1), now) == "Bash:"
+    assert typed_prefix(text, now - timedelta(seconds=10), now) == text
+    assert typed_prefix(text, now + timedelta(seconds=5), now) == text  # clock skew
+    assert typed_prefix("ñandú✓ok", now, now) == "ña"  # counts chars, not bytes

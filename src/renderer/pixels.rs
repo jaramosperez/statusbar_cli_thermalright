@@ -250,6 +250,13 @@ pub fn draw_pixel_bar(
     if fill_w > 0 {
         fill_rect(img, x, y, x + fill_w - 1, y + height - 1, fill_col);
     }
+    if is_thinking && fill_w > 12 {
+        // A lighter 12 px band sweeps across the filled part while thinking.
+        let sweep_x = x + ((anim_tick * 8) % fill_w as u64) as i32;
+        let sweep_end = (sweep_x + 12).min(x + fill_w) - 1;
+        let glow = fill_col.map(|c| ((u16::from(c) + 255) / 2) as u8);
+        fill_rect(img, sweep_x, y, sweep_end, y + height - 1, glow);
+    }
 
     let span = width.max(16) as u64;
     let pulse_x = x + ((anim_tick * 16) % span) as i32;

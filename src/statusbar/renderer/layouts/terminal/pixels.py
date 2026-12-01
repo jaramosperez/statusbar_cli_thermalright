@@ -126,6 +126,16 @@ def draw_pixel_bar(
 
     if fill_w > 0:
         draw.rectangle([x, y, x + fill_w - 1, y + height - 1], fill=fill_col)
+    if is_thinking and fill_w > 12:
+        # A lighter 12 px band sweeps across the filled part while thinking.
+        sweep_x = x + (anim_tick * 8) % fill_w
+        sweep_end = min(sweep_x + 12, x + fill_w) - 1
+        glow = (
+            (fill_col[0] + 255) // 2,
+            (fill_col[1] + 255) // 2,
+            (fill_col[2] + 255) // 2,
+        )
+        draw.rectangle([sweep_x, y, sweep_end, y + height - 1], fill=glow)
 
     pulse_x = x + ((anim_tick * 16) % max(16, width))
     for px in range(x + fill_w, x + width, 3):

@@ -33,6 +33,7 @@ from statusbar.renderer.layouts.terminal.formatting import (
     cpu_ram_text,
     fmt_usd,
     hourly_label_and_text,
+    typed_prefix,
     weekly_label_and_text,
 )
 from statusbar.renderer.layouts.terminal.palette import BADGE_NAMES, TerminalPalette
@@ -167,7 +168,7 @@ def render_single_hud(
     has_band = details.activity_buckets is not None
     _draw_ecosystem(hud, details, y, bottom=BAND_TOP - 4 if has_band else ECO_BOTTOM)
     if has_band:
-        _draw_activity_band(hud, details)
+        _draw_activity_band(hud, details, accent=pal.badge_bg[focus_tid])
     hud.divider(426)
     _draw_status_line(hud, telemetry)
     return img
@@ -202,7 +203,7 @@ def _draw_heartbeat(hud: _Hud, clock_x: int) -> None:
     hud.draw.rectangle([clock_x - 9, 13, clock_x - 6, 16], fill=color)
 
 
-def _draw_activity_band(hud: _Hud, details: ToolDetails) -> None:
+def _draw_activity_band(hud: _Hud, details: ToolDetails, *, accent: RGB) -> None:
     """`1h ▁▂▅█▇▃  $X.XX/h`: tokens per 5 min over the last hour, oldest first."""
     draw, pal, f = hud.draw, hud.pal, hud.fonts
     buckets = list(details.activity_buckets or [])[-12:]
@@ -215,7 +216,10 @@ def _draw_activity_band(hud: _Hud, details: ToolDetails) -> None:
             continue
         h = max(1, (BAND_BARS_H * v + peak // 2) // peak)
         x = 44 + i * 26
-        color = pal.bar_green if i == len(buckets) - 1 else pal.bar_green_dim
+        if i < len(buckets) - 1:
+            color = pal.bar_green_dim
+        else:  # newest bucket: tool accent while thinking
+            color = accent if hud.is_thinking else pal.bar_green
         draw.rectangle([x, base_y - h, x + 21, base_y - 1], fill=color)
     rate = f"{fmt_usd(details.cost_last_hour_usd or 0.0)}/h"
     rate_w = int(draw.textlength(rate, font=f.sm_bold))
@@ -332,7 +336,11 @@ def _draw_thinking(hud: _Hud, status: ToolStatus, y: int) -> None:
     draw_text_clipped(
         draw,
         (38, y + 29),
-        status.details.current_action or "Streaming response",
+        typed_prefix(
+            status.details.current_action or "Streaming response",
+            status.details.last_activity_at,
+            hud.now,
+        ),
         font=f.md,
         fill=pal.secondary,
         max_width=RIGHT - 38,

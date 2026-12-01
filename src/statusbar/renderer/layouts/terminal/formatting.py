@@ -77,3 +77,14 @@ def weekly_label_and_text(
     elif secondary.detail_text:
         parts.append(to_single_line(secondary.detail_text))
     return f"{raw_lbl[:4]}:", " · ".join(parts), pct
+
+
+def typed_prefix(text: str, last_activity_at: datetime | None, now: datetime) -> str:
+    """Typewriter effect: 2 chars + 30 chars/s since the action started (full text when
+    the start is unknown or in the future)."""
+    if last_activity_at is None:
+        return text
+    secs = (now - last_activity_at).total_seconds()
+    if secs < 0:
+        return text
+    return text[: min(len(text), int(2 + 30 * secs))]

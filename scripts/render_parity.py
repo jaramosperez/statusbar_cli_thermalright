@@ -41,6 +41,8 @@ def _freeze_python_clock() -> None:
             mod.datetime = _FrozenDatetime
 
 
+# Scenarios rendered at another animation frame (default 1).
+ANIM_TICKS = {"claude_think_typing": 3}
 BUSY_HOUR = [0, 0, 2000, 0, 0, 15000, 40000, 9000, 0, 0, 120000, 30000]
 
 
@@ -133,6 +135,22 @@ def _tool_scenarios() -> dict[str, dict]:
                 secondary_quota=q("WEEKLY", 3.0, reset=False, detail="fresh"),
             ),
         },
+        "claude_think_typing": {
+            ToolId.claude_code: st(
+                ToolId.claude_code,
+                connection=ConnectionState.online,
+                activity=ActivityState.thinking,
+                activity_since=now - timedelta(seconds=3),
+                primary_quota=q("5H", 64.0),
+                secondary_quota=q("7D", 30.0),
+                details=rich.model_copy(
+                    update={
+                        "current_action": "Bash: cargo test --release",
+                        "last_activity_at": now - timedelta(milliseconds=200),
+                    }
+                ),
+            ),
+        },
         "idle_quiet_hour": {
             ToolId.claude_code: st(
                 ToolId.claude_code,
@@ -205,14 +223,15 @@ def render_python(out: Path) -> list[dict]:
                 )
                 suffix = view.value if layout == LayoutMode.terminal else layout.value
                 name = f"{sname}__{theme.value}__{suffix}"
-                renderer.render(tools, telemetry, profile, anim_tick=1).save(
+                tick = ANIM_TICKS.get(sname, 1)
+                renderer.render(tools, telemetry, profile, anim_tick=tick).save(
                     out / "py" / f"{name}.png"
                 )
                 scenarios.append(
                     {
                         "name": name,
                         "now": FIXED_AWARE.isoformat().replace("+00:00", "Z"),
-                        "anim_tick": 1,
+                        "anim_tick": tick,
                         "profile": profile.model_dump(mode="json"),
                         "tools": {k.value: v.model_dump(mode="json") for k, v in tools.items()},
                         "telemetry": telemetry.model_dump(mode="json"),
