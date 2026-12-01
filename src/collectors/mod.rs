@@ -2,7 +2,7 @@
 
 // TODO(phase2): pub mod antigravity;
 pub mod claude;
-// TODO(phase2): pub mod cursor;
+pub mod cursor;
 pub mod local_insights;
 pub mod simulator;
 // TODO(phase2): pub mod telemetry;

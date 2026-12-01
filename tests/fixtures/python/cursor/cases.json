@@ -1,0 +1,1005 @@
+{
+  "local_usage_session": {
+    "db": "state.vscdb",
+    "api_key": null,
+    "responses": [
+      [
+        200,
+        {
+          "gpt-4": {
+            "numRequests": 310,
+            "maxRequestUsage": 500
+          },
+          "startOfMonth": "2026-11-03T10:00:00.000Z"
+        }
+      ],
+      [
+        401,
+        {}
+      ],
+      [
+        403,
+        {}
+      ],
+      [
+        500,
+        {}
+      ]
+    ],
+    "steps": [
+      [
+        "poll",
+        0
+      ],
+      [
+        "ingest",
+        3,
+        {
+          "event": "beforeSubmitPrompt",
+          "cwd": "D:/repos/web-app",
+          "current_action": "Editing   widgets.py\nand a lot more text after that point",
+          "active_model": "claude-4.5-sonnet-thinking-with-a-long-name"
+        }
+      ],
+      [
+        "ingest",
+        8,
+        {
+          "event": "Stop",
+          "current_action": "   "
+        }
+      ],
+      [
+        "ingest",
+        9,
+        {
+          "primary_used_percent": "77.777",
+          "detail_text": "hook detail"
+        }
+      ],
+      [
+        "poll",
+        10
+      ],
+      [
+        "poll",
+        20
+      ],
+      [
+        "poll",
+        30
+      ]
+    ],
+    "expected": [
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": {
+          "label": "Pro",
+          "used_percent": 62.0,
+          "resets_at": "2026-12-03T10:00:00Z",
+          "detail_text": "310/500"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:42Z",
+        "source_mode": "local_db",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": 1,
+          "skills_count": 2,
+          "agents_count": 0,
+          "mcps_count": 2,
+          "hooks_count": 3,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      },
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "online",
+        "activity": "thinking",
+        "activity_since": "2026-11-30T15:07:45Z",
+        "active_model": "claude-4.5-sonnet-thinking-\u2026",
+        "primary_quota": {
+          "label": "Pro",
+          "used_percent": 62.0,
+          "resets_at": "2026-12-03T10:00:00Z",
+          "detail_text": "310/500"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:45Z",
+        "source_mode": "local_db",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": "Editing widgets.py and a lot more text after th\u2026",
+          "last_activity_at": "2026-11-30T15:07:45Z",
+          "plugins_count": 1,
+          "skills_count": 2,
+          "agents_count": 0,
+          "mcps_count": 2,
+          "hooks_count": 3,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      },
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": "claude-4.5-sonnet-thinking-\u2026",
+        "primary_quota": {
+          "label": "Pro",
+          "used_percent": 62.0,
+          "resets_at": "2026-12-03T10:00:00Z",
+          "detail_text": "310/500"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:50Z",
+        "source_mode": "local_db",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": "",
+          "last_activity_at": "2026-11-30T15:07:50Z",
+          "plugins_count": 1,
+          "skills_count": 2,
+          "agents_count": 0,
+          "mcps_count": 2,
+          "hooks_count": 3,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      },
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": "claude-4.5-sonnet-thinking-\u2026",
+        "primary_quota": {
+          "label": "Pro",
+          "used_percent": 77.78,
+          "resets_at": null,
+          "detail_text": "hook detail"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:51Z",
+        "source_mode": "local_db",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": "2026-11-30T15:07:51Z",
+          "plugins_count": 1,
+          "skills_count": 2,
+          "agents_count": 0,
+          "mcps_count": 2,
+          "hooks_count": 3,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      },
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "stale",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": "claude-4.5-sonnet-thinking-\u2026",
+        "primary_quota": {
+          "label": "Pro",
+          "used_percent": 77.78,
+          "resets_at": null,
+          "detail_text": "hook detail"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:51Z",
+        "source_mode": "local_db",
+        "error_message": "Session expired (401)",
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": "2026-11-30T15:07:51Z",
+          "plugins_count": 1,
+          "skills_count": 2,
+          "agents_count": 0,
+          "mcps_count": 2,
+          "hooks_count": 3,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      },
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "stale",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": "claude-4.5-sonnet-thinking-\u2026",
+        "primary_quota": {
+          "label": "Pro",
+          "used_percent": 77.78,
+          "resets_at": null,
+          "detail_text": "hook detail"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:51Z",
+        "source_mode": "local_db",
+        "error_message": "Auth required (403)",
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": "2026-11-30T15:07:51Z",
+          "plugins_count": 1,
+          "skills_count": 2,
+          "agents_count": 0,
+          "mcps_count": 2,
+          "hooks_count": 3,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      },
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "stale",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": "claude-4.5-sonnet-thinking-\u2026",
+        "primary_quota": {
+          "label": "Pro",
+          "used_percent": 77.78,
+          "resets_at": null,
+          "detail_text": "hook detail"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:51Z",
+        "source_mode": "local_db",
+        "error_message": "HTTP 500",
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": "2026-11-30T15:07:51Z",
+          "plugins_count": 1,
+          "skills_count": 2,
+          "agents_count": 0,
+          "mcps_count": 2,
+          "hooks_count": 3,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://cursor.com/api/usage",
+        "authorization": "Bearer fixture-cursor-token",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "https://cursor.com/api/usage",
+        "authorization": "Bearer fixture-cursor-token",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "https://cursor.com/api/usage",
+        "authorization": "Bearer fixture-cursor-token",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "https://cursor.com/api/usage",
+        "authorization": "Bearer fixture-cursor-token",
+        "body": null
+      }
+    ]
+  },
+  "plan_shape": {
+    "db": "state.vscdb",
+    "api_key": null,
+    "responses": [
+      [
+        200,
+        {
+          "individualUsage": {
+            "plan": {
+              "used": 12.5,
+              "limit": 20
+            }
+          },
+          "billingCycleEnd": "2026-12-31T08:30:00Z"
+        }
+      ]
+    ],
+    "steps": [
+      [
+        "poll",
+        0
+      ]
+    ],
+    "expected": [
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": {
+          "label": "Plan",
+          "used_percent": 62.5,
+          "resets_at": "2027-01-28T08:30:00Z",
+          "detail_text": "12/20"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:42Z",
+        "source_mode": "local_db",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": 1,
+          "skills_count": 2,
+          "agents_count": 0,
+          "mcps_count": 2,
+          "hooks_count": 3,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://cursor.com/api/usage",
+        "authorization": "Bearer fixture-cursor-token",
+        "body": null
+      }
+    ]
+  },
+  "plan_without_limit_and_requests_only": {
+    "db": "state.vscdb",
+    "api_key": null,
+    "responses": [
+      [
+        200,
+        {
+          "individualUsage": {
+            "plan": {
+              "used": 3
+            }
+          }
+        }
+      ],
+      [
+        200,
+        {
+          "gpt-4": {
+            "numRequests": 42.9
+          },
+          "startOfMonth": "2026-01-31"
+        }
+      ]
+    ],
+    "steps": [
+      [
+        "poll",
+        0
+      ],
+      [
+        "poll",
+        5
+      ]
+    ],
+    "expected": [
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": {
+          "label": "Plan",
+          "used_percent": null,
+          "resets_at": null,
+          "detail_text": null
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:42Z",
+        "source_mode": "local_db",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": 1,
+          "skills_count": 2,
+          "agents_count": 0,
+          "mcps_count": 2,
+          "hooks_count": 3,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      },
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": {
+          "label": "Pro",
+          "used_percent": null,
+          "resets_at": "2026-02-28T00:00:00Z",
+          "detail_text": "42 reqs"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:47Z",
+        "source_mode": "local_db",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": 1,
+          "skills_count": 2,
+          "agents_count": 0,
+          "mcps_count": 2,
+          "hooks_count": 3,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://cursor.com/api/usage",
+        "authorization": "Bearer fixture-cursor-token",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "https://cursor.com/api/usage",
+        "authorization": "Bearer fixture-cursor-token",
+        "body": null
+      }
+    ]
+  },
+  "unknown_shape": {
+    "db": "state.vscdb",
+    "api_key": null,
+    "responses": [
+      [
+        200,
+        {
+          "something": 1
+        }
+      ]
+    ],
+    "steps": [
+      [
+        "poll",
+        0
+      ]
+    ],
+    "expected": [
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": {
+          "label": "Cursor",
+          "used_percent": null,
+          "resets_at": null,
+          "detail_text": "Active"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:42Z",
+        "source_mode": "local_db",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": 1,
+          "skills_count": 2,
+          "agents_count": 0,
+          "mcps_count": 2,
+          "hooks_count": 3,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://cursor.com/api/usage",
+        "authorization": "Bearer fixture-cursor-token",
+        "body": null
+      }
+    ]
+  },
+  "team_api": {
+    "db": "state.vscdb",
+    "api_key": "team-key-123",
+    "responses": [
+      [
+        200,
+        {
+          "teamMemberSpend": [
+            {
+              "spendCents": 1234,
+              "hardLimitOverrideDollars": 50
+            },
+            {
+              "spendCents": 66
+            },
+            "junk"
+          ]
+        }
+      ],
+      [
+        200,
+        {
+          "teamMemberSpend": []
+        }
+      ]
+    ],
+    "steps": [
+      [
+        "poll",
+        0
+      ],
+      [
+        "poll",
+        5
+      ]
+    ],
+    "expected": [
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": {
+          "label": "Team",
+          "used_percent": 26.0,
+          "resets_at": null,
+          "detail_text": "$13.00"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:42Z",
+        "source_mode": "team_api",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": null,
+          "skills_count": null,
+          "agents_count": null,
+          "mcps_count": null,
+          "hooks_count": null,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      },
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": {
+          "label": "Team",
+          "used_percent": null,
+          "resets_at": null,
+          "detail_text": "$0.00"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:47Z",
+        "source_mode": "team_api",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": null,
+          "skills_count": null,
+          "agents_count": null,
+          "mcps_count": null,
+          "hooks_count": null,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "POST",
+        "url": "https://api.cursor.com/teams/spend",
+        "authorization": "Basic dGVhbS1rZXktMTIzOg==",
+        "body": {
+          "page": 1,
+          "pageSize": 10
+        }
+      },
+      {
+        "method": "POST",
+        "url": "https://api.cursor.com/teams/spend",
+        "authorization": "Basic dGVhbS1rZXktMTIzOg==",
+        "body": {
+          "page": 1,
+          "pageSize": 10
+        }
+      }
+    ]
+  },
+  "missing_db": {
+    "db": "missing.vscdb",
+    "api_key": null,
+    "responses": [],
+    "steps": [
+      [
+        "poll",
+        0
+      ],
+      [
+        "ingest",
+        2,
+        {
+          "event": "x"
+        }
+      ]
+    ],
+    "expected": [
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "unconfigured",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": null,
+        "secondary_quota": null,
+        "last_updated": null,
+        "source_mode": "local_db",
+        "error_message": "Cursor state.vscdb not found",
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": null,
+          "skills_count": null,
+          "agents_count": null,
+          "mcps_count": null,
+          "hooks_count": null,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      },
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": null,
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:44Z",
+        "source_mode": "local_db",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": "2026-11-30T15:07:44Z",
+          "plugins_count": 1,
+          "skills_count": 2,
+          "agents_count": 0,
+          "mcps_count": 2,
+          "hooks_count": 3,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      }
+    ],
+    "requests": []
+  },
+  "no_token": {
+    "db": "state_no_token.vscdb",
+    "api_key": null,
+    "responses": [],
+    "steps": [
+      [
+        "poll",
+        0
+      ]
+    ],
+    "expected": [
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "unconfigured",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": null,
+        "secondary_quota": null,
+        "last_updated": null,
+        "source_mode": "local_db",
+        "error_message": "No local Cursor session token",
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": null,
+          "skills_count": null,
+          "agents_count": null,
+          "mcps_count": null,
+          "hooks_count": null,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      }
+    ],
+    "requests": []
+  },
+  "restore_then_expired": {
+    "db": "state.vscdb",
+    "api_key": null,
+    "responses": [
+      [
+        401,
+        {}
+      ]
+    ],
+    "steps": [
+      [
+        "restore",
+        "local_usage_session/4"
+      ],
+      [
+        "poll",
+        40
+      ]
+    ],
+    "expected": [
+      null,
+      {
+        "tool_id": "cursor",
+        "display_name": "Cursor",
+        "icon_key": "cursor",
+        "connection": "stale",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": "claude-4.5-sonnet-thinking-\u2026",
+        "primary_quota": {
+          "label": "Pro",
+          "used_percent": 77.78,
+          "resets_at": null,
+          "detail_text": "hook detail"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:51Z",
+        "source_mode": "local_db",
+        "error_message": "Session expired (401)",
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": "2026-11-30T15:07:51Z",
+          "plugins_count": 1,
+          "skills_count": 2,
+          "agents_count": 0,
+          "mcps_count": 2,
+          "hooks_count": 3,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://cursor.com/api/usage",
+        "authorization": "Bearer fixture-cursor-token",
+        "body": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeSubmitPrompt": [
+      {},
+      {}
+    ],
+    "stop": [
+      {}
+    ],
+    "x": "y"
+  }
+}
