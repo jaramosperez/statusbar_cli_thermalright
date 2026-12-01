@@ -22,6 +22,8 @@ pub const ZLP_BOUNDARY: usize = 512;
 pub const USB_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
 /// Handshake response read size, same as the Python transport.
 pub const HANDSHAKE_READ_LEN: usize = 1024;
+/// Upper bound of zero padding sent to complete an interrupted frame (> one RGB565 frame).
+pub const FLUSH_MAX_BYTES: usize = 480 * 480 * 2 + CHUNK_SIZE;
 
 #[derive(Debug, Error)]
 pub enum UsbTransportError {
@@ -199,6 +201,61 @@ impl ThermalrightUsbTransport {
         })
     }
 
+    fn handshake(
+        &self,
+        intf: &Interface,
+    ) -> Result<nusb::transfer::Completion<Vec<u8>>, UsbTransportError> {
+        self.write_one(intf, build_handshake_packet().to_vec())?;
+        let read = self.rt.block_on(async {
+            tokio::time::timeout(
+                USB_TIMEOUT,
+                intf.bulk_in(self.ep_in, RequestBuffer::new(HANDSHAKE_READ_LEN)),
+            )
+            .await
+        });
+        let comp = read.map_err(|_| {
+            UsbTransportError::Unavailable(format!(
+                "Thermalright {:04X}:{:04X} did not answer the handshake; close TRCC or verify WinUSB driver.",
+                self.vid, self.pid
+            ))
+        })?;
+        comp.status.map_err(|e| {
+            UsbTransportError::Unavailable(format!("USB handshake read failed: {e}"))
+        })?;
+        Ok(comp)
+    }
+
+    /// Write zeros until the panel stops accepting them or [`FLUSH_MAX_BYTES`] is reached.
+    fn flush_partial_frame(&self, intf: &Interface) {
+        let mut sent = 0;
+        while sent < FLUSH_MAX_BYTES {
+            if self.write_one(intf, vec![0u8; CHUNK_SIZE]).is_err() {
+                break;
+            }
+            sent += CHUNK_SIZE;
+        }
+        log::debug!("flushed {sent} zero bytes");
+    }
+
+    /// Discard any pending IN data (short timeout per read).
+    fn drain_in(&self, intf: &Interface) {
+        for _ in 0..4 {
+            let got = self.rt.block_on(async {
+                tokio::time::timeout(
+                    std::time::Duration::from_millis(100),
+                    intf.bulk_in(self.ep_in, RequestBuffer::new(HANDSHAKE_READ_LEN)),
+                )
+                .await
+            });
+            match got {
+                Ok(c) if c.status.is_ok() && !c.data.is_empty() => {
+                    log::debug!("drained {} stale IN bytes", c.data.len());
+                }
+                _ => break,
+            }
+        }
+    }
+
     fn bulk_write(&self, intf: &Interface, data: &[u8]) -> Result<(), UsbTransportError> {
         for chunk in iter_bulk_chunks(data, CHUNK_SIZE) {
             self.write_one(intf, chunk.to_vec())?;
@@ -257,25 +314,26 @@ impl FrameTransport for ThermalrightUsbTransport {
             ))
         })?;
 
+        // A previous process killed mid-frame can leave the pipes halted or the panel
+        // waiting for the rest of a frame: reset both pipes and drop stale IN data first.
+        let _ = intf.clear_halt(self.ep_out);
+        let _ = intf.clear_halt(self.ep_in);
+        self.drain_in(&intf);
+
         // Handshake: write 64 bytes, then read the PM/SUB response. Like the Python
         // transport, a missing response fails open() so the engine falls back to preview.
-        self.write_one(&intf, build_handshake_packet().to_vec())?;
-        let read = self.rt.block_on(async {
-            tokio::time::timeout(
-                USB_TIMEOUT,
-                intf.bulk_in(self.ep_in, RequestBuffer::new(HANDSHAKE_READ_LEN)),
-            )
-            .await
-        });
-        let comp = read.map_err(|_| {
-            UsbTransportError::Unavailable(format!(
-                "Thermalright {:04X}:{:04X} did not answer the handshake; close TRCC or verify WinUSB driver.",
-                self.vid, self.pid
-            ))
-        })?;
-        comp.status.map_err(|e| {
-            UsbTransportError::Unavailable(format!("USB handshake read failed: {e}"))
-        })?;
+        let comp = match self.handshake(&intf) {
+            Ok(c) => c,
+            Err(_) => {
+                // The panel may still be waiting for the rest of an interrupted frame
+                // (its header announced the length): complete it with zeros, then retry.
+                log::warn!("USB handshake unanswered; flushing a possibly interrupted frame");
+                self.flush_partial_frame(&intf);
+                let _ = intf.clear_halt(self.ep_in);
+                self.drain_in(&intf);
+                self.handshake(&intf)?
+            }
+        };
         (self.pm, self.sub) = parse_handshake_response(&comp.data);
         self.handshake_response = comp.data;
 
