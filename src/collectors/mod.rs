@@ -7,7 +7,7 @@ pub mod claude;
 pub mod cursor;
 pub mod local_insights;
 pub mod simulator;
-// TODO(phase2): pub mod telemetry;
+pub mod telemetry;
 
 use serde_json::Value;
 
