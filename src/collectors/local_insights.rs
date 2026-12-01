@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Datelike, TimeZone, Utc};
 use serde_json::Value;
@@ -187,6 +187,18 @@ fn read_json_value(path: &Path) -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// Python truthiness of a JSON value (`if v:`).
+pub fn is_truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
 fn count_dir_entries(path: &Path) -> u32 {
     let Ok(entries) = fs::read_dir(path) else {
         return 0;
@@ -307,7 +319,7 @@ pub fn inspect_ecosystem_counts(
 
             let mut plugins = count_dir_entries(&claude_dir.join("plugins"));
             if let Some(ep) = settings.get("enabledPlugins").and_then(|v| v.as_object()) {
-                let enabled = ep.values().filter(|v| v.as_bool() == Some(true)).count() as u32;
+                let enabled = ep.values().filter(|v| is_truthy(v)).count() as u32;
                 plugins = plugins.max(enabled);
             }
             let skills = count_dir_entries(&claude_dir.join("skills"))
@@ -488,7 +500,6 @@ pub fn inspect_claude_latest_session(claude_dir: Option<&Path>) -> ClaudeLatestS
     }
 
     let mut info = ClaudeLatestSession::default();
-    let mut raw_model_str = String::new();
     for line in lines.into_iter().rev() {
         let trimmed = line.trim();
         if !trimmed.starts_with('{') {
@@ -530,25 +541,26 @@ pub fn inspect_claude_latest_session(claude_dir: Option<&Path>) -> ClaudeLatestS
         if let Some(msg) = rec.get("message").and_then(|v| v.as_object()) {
             if info.active_model.is_none() {
                 if let Some(m) = msg.get("model").and_then(|v| v.as_str()) {
-                    raw_model_str = m.to_string();
                     info.active_model = humanize_claude_model(m);
                 }
             }
             if info.context_used_percent.is_none() {
                 if let Some(u) = msg.get("usage").and_then(|v| v.as_object()) {
-                    let in_tok = u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                    let cc_tok = u
-                        .get("cache_creation_input_tokens")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(0);
-                    let cr_tok = u
-                        .get("cache_read_input_tokens")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(0);
-                    let out_tok = u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                    let tok = |k: &str| u.get(k).and_then(json_int).unwrap_or(0).max(0) as u64;
+                    let in_tok = tok("input_tokens");
+                    let cc_tok = tok("cache_creation_input_tokens");
+                    let cr_tok = tok("cache_read_input_tokens");
+                    let out_tok = tok("output_tokens");
                     let ctx_tok = in_tok + cc_tok + cr_tok;
                     if ctx_tok > 0 {
-                        let win: u64 = if raw_model_str.to_ascii_lowercase().contains("1m") {
+                        // Python: str(msg.get("model") or info.get("active_model") or "")
+                        let raw_m = msg
+                            .get("model")
+                            .filter(|v| is_truthy(v))
+                            .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))
+                            .or_else(|| info.active_model.clone())
+                            .unwrap_or_default();
+                        let win: u64 = if raw_m.to_lowercase().contains("1m") {
                             1_000_000
                         } else {
                             200_000
@@ -574,7 +586,7 @@ pub fn inspect_claude_latest_session(claude_dir: Option<&Path>) -> ClaudeLatestS
     info
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ClaudeJsonlSummary {
     pub tokens_today: u64,
     pub tokens_month: u64,
@@ -582,93 +594,173 @@ pub struct ClaudeJsonlSummary {
     pub cost_month_usd: f64,
 }
 
+/// Per-day (tokens, cost) totals of one JSONL file.
+type DailyTotals = HashMap<String, (i64, f64)>;
+
+/// Parsed files keyed by path, valid while (mtime, size) are unchanged.
+type JsonlFileCache = HashMap<PathBuf, (SystemTime, u64, DailyTotals)>;
+static JSONL_FILE_CACHE: OnceLock<Mutex<JsonlFileCache>> = OnceLock::new();
+/// Summaries keyed by "<projects_dir>|<YYYY-MM-DD>", reused for 60 s like Python.
+static JSONL_SUMMARY_CACHE: OnceLock<Mutex<HashMap<String, (Instant, ClaudeJsonlSummary)>>> =
+    OnceLock::new();
+const JSONL_SUMMARY_TTL: Duration = Duration::from_secs(60);
+
+/// Python `int(x)` for JSON numbers and numeric strings.
+pub fn json_int(v: &Value) -> Option<i64> {
+    match v {
+        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f.trunc() as i64)),
+        Value::String(s) => s.trim().parse::<i64>().ok(),
+        Value::Bool(b) => Some(i64::from(*b)),
+        _ => None,
+    }
+}
+
+/// Python `_extract_tokens_and_cost`.
+fn extract_tokens_and_cost(rec: &Value) -> (i64, f64) {
+    let usage = rec
+        .get("usage")
+        .filter(|u| u.is_object())
+        .or_else(|| rec.get("message").and_then(|m| m.get("usage")))
+        .and_then(Value::as_object);
+    let Some(u) = usage else {
+        return (0, 0.0);
+    };
+    let tokens = [
+        "input_tokens",
+        "output_tokens",
+        "cache_creation_input_tokens",
+        "cache_read_input_tokens",
+    ]
+    .iter()
+    .filter_map(|k| u.get(*k).filter(|v| v.is_number()).and_then(json_int))
+    .sum();
+    let cost = rec.get("costUSD").and_then(Value::as_f64).unwrap_or(0.0);
+    (tokens, cost)
+}
+
+/// Python `_parse_jsonl_file_daily`.
+fn parse_jsonl_file_daily(path: &Path) -> DailyTotals {
+    let mut daily = DailyTotals::new();
+    let Ok(f) = File::open(path) else {
+        return daily;
+    };
+    for raw in BufReader::new(f).split(b'\n').map_while(Result::ok) {
+        let line = String::from_utf8_lossy(&raw);
+        if !line.contains("\"usage\"") {
+            continue;
+        }
+        let Ok(rec) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if !rec.is_object() {
+            continue;
+        }
+        let (tokens, cost) = extract_tokens_and_cost(&rec);
+        if tokens <= 0 && cost <= 0.0 {
+            continue;
+        }
+        let day = match rec.get("timestamp").and_then(Value::as_str) {
+            Some(ts) if ts.chars().count() >= 10 => ts.chars().take(10).collect(),
+            _ => "unknown".to_string(),
+        };
+        let entry = daily.entry(day).or_insert((0, 0.0));
+        entry.0 += tokens;
+        entry.1 += cost;
+    }
+    daily
+}
+
+/// Aggregate today/month Claude Code tokens and cost from `<claude_dir>/projects/**/*.jsonl`.
+/// Returns `None` when there is no projects directory (Python returns `{}`).
 pub fn inspect_claude_jsonl_usage(
     claude_dir: Option<&Path>,
     now: DateTime<Utc>,
-) -> ClaudeJsonlSummary {
+) -> Option<ClaudeJsonlSummary> {
     let root = claude_dir
         .map(Path::to_path_buf)
         .or_else(|| dirs::home_dir().map(|h| h.join(".claude")))
         .unwrap_or_else(|| PathBuf::from(".claude"));
     let projects_dir = root.join("projects");
     if !projects_dir.is_dir() {
-        return ClaudeJsonlSummary::default();
+        return None;
     }
 
     let today_prefix = now.format("%Y-%m-%d").to_string();
     let month_prefix = now.format("%Y-%m").to_string();
+    let cache_key = format!("{}|{today_prefix}", projects_dir.display());
+    let summaries = JSONL_SUMMARY_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some((ts, cached)) = summaries
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&cache_key)
+    {
+        if ts.elapsed() < JSONL_SUMMARY_TTL {
+            return Some(cached.clone());
+        }
+    }
+
     let month_start = Utc
         .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
         .single()
-        .map(|dt| dt.timestamp() as u64)
-        .unwrap_or(0);
+        .map_or(UNIX_EPOCH, SystemTime::from);
 
     let mut files = Vec::new();
     collect_jsonl_files(&projects_dir, &mut files);
 
-    let mut sum = ClaudeJsonlSummary::default();
+    let (mut tok_today, mut tok_month) = (0i64, 0i64);
+    let (mut cost_today, mut cost_month) = (0.0f64, 0.0f64);
+    let file_cache = JSONL_FILE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     for path in files {
         let Ok(meta) = fs::metadata(&path) else {
             continue;
         };
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+        let mtime = meta.modified().unwrap_or(UNIX_EPOCH);
         if mtime < month_start {
             continue;
         }
-        let Ok(f) = File::open(&path) else {
-            continue;
-        };
-        let reader = BufReader::new(f);
-        for line in reader.lines().map_while(Result::ok) {
-            if !line.contains("\"usage\"") {
-                continue;
-            }
-            let Ok(rec) = serde_json::from_str::<Value>(&line) else {
-                continue;
-            };
-            let usage = rec
-                .get("usage")
-                .or_else(|| rec.get("message").and_then(|m| m.get("usage")))
-                .and_then(|v| v.as_object());
-            let Some(u) = usage else {
-                continue;
-            };
-            let mut tok = 0u64;
-            for key in [
-                "input_tokens",
-                "output_tokens",
-                "cache_creation_input_tokens",
-                "cache_read_input_tokens",
-            ] {
-                tok += u.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
-            }
-            let cost = rec.get("costUSD").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            if tok == 0 && cost <= 0.0 {
-                continue;
-            }
-            let day = rec
-                .get("timestamp")
-                .and_then(|v| v.as_str())
-                .map(|s| s.chars().take(10).collect::<String>())
-                .unwrap_or_default();
-            if day == today_prefix {
-                sum.tokens_today += tok;
-                sum.cost_today_usd += cost;
+        let size = meta.len();
+        let cached = file_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&path)
+            .filter(|(m, s, _)| *m == mtime && *s == size)
+            .map(|(_, _, d)| d.clone());
+        let daily = cached.unwrap_or_else(|| {
+            let d = parse_jsonl_file_daily(&path);
+            file_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(path.clone(), (mtime, size, d.clone()));
+            d
+        });
+        for (day, (tok, cost)) in &daily {
+            if *day == today_prefix {
+                tok_today += tok;
+                cost_today += cost;
             }
             if day.starts_with(&month_prefix) {
-                sum.tokens_month += tok;
-                sum.cost_month_usd += cost;
+                tok_month += tok;
+                cost_month += cost;
             }
         }
     }
-    sum.cost_today_usd = (sum.cost_today_usd * 100.0).round() / 100.0;
-    sum.cost_month_usd = (sum.cost_month_usd * 100.0).round() / 100.0;
-    sum
+
+    let summary = ClaudeJsonlSummary {
+        tokens_today: tok_today.max(0) as u64,
+        tokens_month: tok_month.max(0) as u64,
+        cost_today_usd: round2(cost_today),
+        cost_month_usd: round2(cost_month),
+    };
+    summaries
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(cache_key, (Instant::now(), summary.clone()));
+    Some(summary)
+}
+
+/// Python `round(x, 2)`.
+pub fn round2(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
 }
 
 #[derive(Debug, Clone, Default)]

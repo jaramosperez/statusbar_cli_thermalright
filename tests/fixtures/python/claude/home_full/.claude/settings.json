@@ -1,0 +1,37 @@
+{
+  "enabledPlugins": {
+    "a@m": true,
+    "b@m": false,
+    "c@m": "yes",
+    "d@m": 0
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command"
+          },
+          {
+            "type": "command"
+          }
+        ]
+      },
+      {
+        "x": 1
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  },
+  "mcpServers": {
+    "one": {}
+  }
+}

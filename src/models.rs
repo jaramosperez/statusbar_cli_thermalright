@@ -12,6 +12,8 @@ pub fn utc_now() -> DateTime<Utc> {
     Utc::now()
 }
 
+/// Collapse whitespace and truncate to `max_len` characters with an ellipsis.
+/// Unlike Python, empty input gives `None` (Python returns "", which callers treat as falsy).
 pub fn truncate_text(text: Option<&str>, max_len: usize) -> Option<String> {
     let raw = text?;
     let collapsed: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -19,16 +21,16 @@ pub fn truncate_text(text: Option<&str>, max_len: usize) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    if max_len == 0 {
-        return Some(String::new());
-    }
     let count = trimmed.chars().count();
     if count <= max_len {
         return Some(trimmed.to_string());
     }
-    let take = max_len.saturating_sub(3);
-    let prefix: String = trimmed.chars().take(take).collect();
-    Some(format!("{prefix}..."))
+    // Python collectors.base.truncate_text: cut to max_len - 1 chars plus "…".
+    if max_len <= 1 {
+        return Some(trimmed.chars().take(max_len).collect());
+    }
+    let prefix: String = trimmed.chars().take(max_len - 1).collect();
+    Some(format!("{prefix}…"))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

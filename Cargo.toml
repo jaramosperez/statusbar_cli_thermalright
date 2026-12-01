@@ -12,6 +12,7 @@ dirs = "5"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 nusb = "0.1"
 regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
