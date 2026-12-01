@@ -45,6 +45,10 @@ def _parse_epoch_or_iso(value: Any) -> datetime | None:
     return None
 
 
+# How long a statusLine payload keeps precedence over the transcript scan.
+_STATUSLINE_FRESH_SEC = 120.0
+
+
 class ClaudeCodeCollector:
     """Collects Claude Code quota via hooks, OAuth usage endpoint, and local JSONL insights."""
 
@@ -62,6 +66,8 @@ class ClaudeCodeCollector:
         self._last_rate_limit_at: datetime | None = None
         self._last_cwd: Path | None = None
         self._next_oauth_poll_ts = 0.0
+        # Last statusLine payload: the only live source of model and context window.
+        self._statusline_at: datetime | None = None
 
     @property
     def name(self) -> ToolId:
@@ -155,6 +161,12 @@ class ClaudeCodeCollector:
             )
         return p_quota, s_quota
 
+    def _statusline_live(self, now: datetime) -> bool:
+        return (
+            self._statusline_at is not None
+            and (now - self._statusline_at).total_seconds() < _STATUSLINE_FRESH_SEC
+        )
+
     def _enrich_details(self, base: ToolDetails, now: datetime) -> tuple[ToolDetails, str | None]:
         eco = inspect_ecosystem_counts(ToolId.claude_code, home=self._claude_dir.parent)
         jsonl = inspect_claude_jsonl_usage(self._claude_dir, now=now)
@@ -173,11 +185,16 @@ class ClaudeCodeCollector:
         version = base.cli_version or latest.get("cli_version") or detect_cli_version("claude")
 
         updates: dict[str, Any] = {**eco, **jsonl}
-        if base.context_used_percent is None and latest.get("context_used_percent") is not None:
+        # Without a recent statusLine, the latest transcript is fresher than a cached
+        # or previous-session value, so it wins.
+        live = self._statusline_live(now)
+        if (not live or base.context_used_percent is None) and latest.get(
+            "context_used_percent"
+        ) is not None:
             updates["context_used_percent"] = latest["context_used_percent"]
-        if not base.context_tokens_text and latest.get("context_tokens_text"):
+        if (not live or not base.context_tokens_text) and latest.get("context_tokens_text"):
             updates["context_tokens_text"] = latest["context_tokens_text"]
-        if base.tokens_session is None and latest.get("tokens_session") is not None:
+        if (not live or base.tokens_session is None) and latest.get("tokens_session") is not None:
             updates["tokens_session"] = latest["tokens_session"]
         if version:
             updates["cli_version"] = version
@@ -266,7 +283,9 @@ class ClaudeCodeCollector:
                 connection=ConnectionState.online,
                 activity=self._status.activity,
                 activity_since=self._status.activity_since,
-                active_model=self._status.active_model or latest_model,
+                active_model=(self._status.active_model or latest_model)
+                if self._statusline_live(now)
+                else (latest_model or self._status.active_model),
                 primary_quota=primary,
                 secondary_quota=secondary,
                 last_updated=now,
@@ -317,8 +336,10 @@ class ClaudeCodeCollector:
             self._last_cwd = Path(cwd_val.strip())
 
         active_model = self._status.active_model
+        model_explicit = False
         if isinstance(payload.get("active_model"), str):
             active_model = truncate_text(payload["active_model"], 28)
+            model_explicit = True
 
         primary = self._status.primary_quota
         secondary = self._status.secondary_quota
@@ -338,6 +359,9 @@ class ClaudeCodeCollector:
             model_obj = raw.get("model")
             if isinstance(model_obj, dict) and isinstance(model_obj.get("display_name"), str):
                 active_model = truncate_text(model_obj["display_name"], 28)
+                model_explicit = True
+            if "model" in raw or "context_window" in raw:
+                self._statusline_at = now
 
             cost_detail: str | None = None
             cost_obj = raw.get("cost")
@@ -428,7 +452,9 @@ class ClaudeCodeCollector:
             connection=ConnectionState.online,
             activity=activity,
             activity_since=activity_since,
-            active_model=active_model or latest_model,
+            active_model=(active_model or latest_model)
+            if model_explicit or self._statusline_live(now)
+            else (latest_model or active_model),
             primary_quota=primary,
             secondary_quota=secondary,
             last_updated=now,

@@ -564,7 +564,7 @@
         "connection": "online",
         "activity": "idle",
         "activity_since": null,
-        "active_model": "Opus 4.6 (1M context) extra\u2026",
+        "active_model": "Claude Sonnet 4.5",
         "primary_quota": {
           "label": "5h",
           "used_percent": 100.0,
@@ -582,8 +582,8 @@
         "error_message": null,
         "details": {
           "cli_version": "2.1.81",
-          "context_used_percent": 38.4,
-          "context_tokens_text": "76.4K/200.0K",
+          "context_used_percent": 26.5,
+          "context_tokens_text": "53.0K/200K",
           "cwd_name": "demo-project",
           "git_branch": "feature/x",
           "git_modified": null,
@@ -594,7 +594,7 @@
           "agents_count": 1,
           "mcps_count": 3,
           "hooks_count": 4,
-          "tokens_session": 76400,
+          "tokens_session": 53300,
           "tokens_today": 53310,
           "tokens_month": 54610,
           "cost_session_usd": 1.46,

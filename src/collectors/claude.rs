@@ -139,6 +139,9 @@ fn quota(
     }
 }
 
+/// How long a statusLine payload keeps precedence over the transcript scan.
+const STATUSLINE_FRESH_SECS: i64 = 120;
+
 pub struct ClaudeCodeCollector {
     claude_dir: PathBuf,
     api: Box<dyn UsageApi>,
@@ -147,6 +150,8 @@ pub struct ClaudeCodeCollector {
     last_rate_limit_at: Option<DateTime<Utc>>,
     last_cwd: Option<PathBuf>,
     next_oauth_poll: Option<Instant>,
+    /// Last statusLine payload (the only live source of model and context window).
+    statusline_at: Option<DateTime<Utc>>,
     version_probe: fn(&str) -> Option<String>,
 }
 
@@ -173,6 +178,7 @@ impl ClaudeCodeCollector {
             last_rate_limit_at: None,
             last_cwd: None,
             next_oauth_poll: None,
+            statusline_at: None,
             version_probe: detect_cli_version,
         }
     }
@@ -233,6 +239,11 @@ impl ClaudeCodeCollector {
         Some((window("five_hour", "5h"), window("seven_day", "7d")))
     }
 
+    fn statusline_live(&self, now: DateTime<Utc>) -> bool {
+        self.statusline_at
+            .is_some_and(|t| (now - t).num_seconds() < STATUSLINE_FRESH_SECS)
+    }
+
     fn enrich_details(
         &mut self,
         mut d: ToolDetails,
@@ -273,10 +284,13 @@ impl ClaudeCodeCollector {
             d.cost_today_usd = Some(j.cost_today_usd);
             d.cost_month_usd = Some(j.cost_month_usd);
         }
-        if d.context_used_percent.is_none() && latest.context_used_percent.is_some() {
+        // Without a recent statusLine, the latest transcript is fresher than a cached
+        // or previous-session value, so it wins.
+        let live = self.statusline_live(now);
+        if (!live || d.context_used_percent.is_none()) && latest.context_used_percent.is_some() {
             d.context_used_percent = latest.context_used_percent;
         }
-        if d.context_tokens_text.as_deref().unwrap_or("").is_empty()
+        if (!live || d.context_tokens_text.as_deref().unwrap_or("").is_empty())
             && latest
                 .context_tokens_text
                 .as_deref()
@@ -284,7 +298,7 @@ impl ClaudeCodeCollector {
         {
             d.context_tokens_text = latest.context_tokens_text.clone();
         }
-        if d.tokens_session.is_none() && latest.tokens_session.is_some() {
+        if (!live || d.tokens_session.is_none()) && latest.tokens_session.is_some() {
             d.tokens_session = latest.tokens_session;
         }
         if version.is_some() {
@@ -384,7 +398,11 @@ impl ClaudeCodeCollector {
             connection: ConnectionState::Online,
             activity: self.status.activity,
             activity_since: self.status.activity_since,
-            active_model: self.status.active_model.clone().or(latest_model),
+            active_model: if self.statusline_live(now) {
+                self.status.active_model.clone().or(latest_model)
+            } else {
+                latest_model.or_else(|| self.status.active_model.clone())
+            },
             primary_quota: primary,
             secondary_quota: secondary,
             last_updated: Some(now),
@@ -451,8 +469,10 @@ impl ClaudeCodeCollector {
         }
 
         let mut active_model = self.status.active_model.clone();
+        let mut model_explicit = false;
         if let Some(m) = payload.get("active_model").and_then(Value::as_str) {
             active_model = truncate_text(Some(m), 28);
+            model_explicit = true;
         }
 
         let mut primary = self.status.primary_quota.clone();
@@ -479,6 +499,10 @@ impl ClaudeCodeCollector {
                 .and_then(Value::as_str)
             {
                 active_model = truncate_text(Some(name), 28);
+                model_explicit = true;
+            }
+            if raw.get("model").is_some() || raw.get("context_window").is_some() {
+                self.statusline_at = Some(now);
             }
 
             let mut cost_detail = None;
@@ -575,7 +599,11 @@ impl ClaudeCodeCollector {
             connection: ConnectionState::Online,
             activity,
             activity_since,
-            active_model: active_model.or(latest_model),
+            active_model: if model_explicit || self.statusline_live(now) {
+                active_model.or(latest_model)
+            } else {
+                latest_model.or(active_model)
+            },
             primary_quota: primary,
             secondary_quota: secondary,
             last_updated: Some(now),
