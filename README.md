@@ -54,3 +54,7 @@ uv run pytest -v
 ```
 
 Ver guía completa de validación en [specs/001-thermalright-ai-panel/quickstart.md](./specs/001-thermalright-ai-panel/quickstart.md).
+
+## Licencia
+
+MIT, ver [LICENSE](./LICENSE).
