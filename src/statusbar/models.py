@@ -317,6 +317,12 @@ class CollectorDiagnostic(BaseModel):
 
     connection: ConnectionState
     source_mode: str
+    error_message: str | None = None
+    """Error reported by the collector itself (redacted), e.g. HTTP 401 or missing creds."""
+    last_updated: datetime | None = None
+    poll_error: str | None = None
+    """Unexpected exception raised by the last poll (redacted), cleared on success."""
+    poll_error_at: datetime | None = None
 
 
 class HealthResponse(BaseModel):
@@ -324,3 +330,4 @@ class HealthResponse(BaseModel):
 
     transport: TransportHealth
     collectors: dict[ToolId, CollectorDiagnostic]
+    log_file: str | None = None

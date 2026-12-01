@@ -59,6 +59,11 @@ def test_local_api_canvas_frame_state_profile_and_health(tmp_path: Path) -> None
     health = client.get("/api/health")
     assert health.status_code == 200
     assert health.json()["transport"]["active_mode"] == "trcc_coexist"
+    assert "log_file" in health.json()
+    for diag in health.json()["collectors"].values():
+        assert {"connection", "source_mode", "error_message", "last_updated", "poll_error"} <= set(
+            diag
+        )
 
     ev = client.post(
         "/api/events/claude_code",

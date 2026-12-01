@@ -33,6 +33,19 @@ uv run statusbar diagnose                  # Diagnóstico de las 3 herramientas 
 uv run statusbar test-usb                  # Prueba directa del panel Thermalright 87AD:70DB
 ```
 
+## Logs y diagnóstico
+
+- Al servir, Statusbar escribe un log rotativo (1 MB × 3) en `%LOCALAPPDATA%\statusbar\logs\statusbar.log`.
+- Cada herramienta loguea **solo cuando cambia de estado** (entra en error o se recupera), no en cada poll.
+- Los tokens (Bearer, `token=`, `csrf=`, JWT, API keys) se enmascaran como `***` en logs y en `/api/health`.
+- Control Studio muestra por herramienta el motivo del error (p. ej. `Session expired (401)`), la última actualización y la ruta del log.
+
+```powershell
+uv run statusbar --log-level DEBUG             # Más detalle (por defecto INFO)
+uv run statusbar --log-file C:\ruta\mi.log     # Otra ubicación
+uv run statusbar --no-log-file                 # Solo consola
+```
+
 ## Verificación automática (sin hardware USB)
 
 ```powershell

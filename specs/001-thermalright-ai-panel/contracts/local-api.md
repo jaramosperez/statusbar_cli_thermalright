@@ -150,9 +150,27 @@ Returns `TransportHealth` and per-collector diagnostic status.
     "current_fps": 12.0
   },
   "collectors": {
-    "claude_code": {"connection": "online", "source_mode": "hook"},
-    "cursor": {"connection": "online", "source_mode": "local_db"},
-    "antigravity": {"connection": "offline", "source_mode": "local_rpc"}
-  }
+    "claude_code": {
+      "connection": "online", "source_mode": "hook",
+      "error_message": null, "last_updated": "2026-11-30T14:02:11Z",
+      "poll_error": null, "poll_error_at": null
+    },
+    "cursor": {
+      "connection": "stale", "source_mode": "local_db",
+      "error_message": "HTTP 401 from usage API", "last_updated": "2026-11-30T13:40:00Z",
+      "poll_error": null, "poll_error_at": null
+    },
+    "antigravity": {
+      "connection": "offline", "source_mode": "local_rpc",
+      "error_message": null, "last_updated": null,
+      "poll_error": "ConnectError: All connection attempts failed",
+      "poll_error_at": "2026-11-30T14:02:09Z"
+    }
+  },
+  "log_file": "C:\Users\me\AppData\Local\statusbar\logs\statusbar.log"
 }
 ```
+
+- `error_message`: degradation reported by the collector itself (auth failure, missing credentials, HTTP errors).
+- `poll_error` / `poll_error_at`: unexpected exception raised by the last poll; cleared on the next successful poll.
+- All error strings are truncated and pass through secret redaction (bearer tokens, `key=value` secrets, JWTs, vendor API keys). `log_file` is `null` when file logging is disabled.

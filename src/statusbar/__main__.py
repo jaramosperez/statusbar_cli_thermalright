@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import time
 from pathlib import Path
 
 import uvicorn
 
 from statusbar.engine import StatusbarEngine
+from statusbar.logging_setup import configure_logging, default_log_path
 from statusbar.models import LayoutMode, OutputMode, ThemeMode, UsbFrameFormat
 from statusbar.transports.preview_server import create_app
 
@@ -47,6 +49,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--preview-window",
         action="store_true",
         help="Open the borderless 480x480 desktop preview window",
+    )
+    parser.add_argument(
+        "--log-level",
+        choices=["DEBUG", "INFO", "WARNING", "ERROR"],
+        type=str.upper,
+        default=None,
+        help="Log verbosity (default: INFO when serving, WARNING for one-shot commands)",
+    )
+    parser.add_argument(
+        "--log-file",
+        type=Path,
+        default=None,
+        help=r"Rotating log file when serving (default: %%LOCALAPPDATA%%\statusbar\logs)",
+    )
+    parser.add_argument(
+        "--no-log-file",
+        action="store_true",
+        help="Disable file logging (console only)",
     )
 
     sub.add_parser(
@@ -276,6 +296,10 @@ def _run_diagnose_all() -> int:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
+    if args.command is not None:
+        # One-shot commands: console only, quiet by default so their output stays readable.
+        configure_logging(args.log_level or "WARNING", log_file=None)
+
     if args.command == "diagnose":
         return _run_diagnose_all()
 
@@ -308,7 +332,14 @@ def main(argv: list[str] | None = None) -> int:
             theme=args.theme,
         )
 
-    engine = StatusbarEngine(profile_path=args.profile)
+    log_file = configure_logging(
+        args.log_level or "INFO",
+        log_file=None if args.no_log_file else (args.log_file or default_log_path()),
+    )
+    logger = logging.getLogger("statusbar")
+    logger.info("Statusbar starting (log file: %s)", log_file or "disabled")
+
+    engine = StatusbarEngine(profile_path=args.profile, log_file=log_file)
     patch: dict[str, object] = {}
     if args.mode is not None:
         patch["output_mode"] = args.mode

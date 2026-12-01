@@ -8,13 +8,14 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 
 from statusbar.collectors.antigravity import AntigravityCollector
-from statusbar.collectors.base import Collector
+from statusbar.collectors.base import Collector, truncate_text
 from statusbar.collectors.claude_code import ClaudeCodeCollector
 from statusbar.collectors.cursor import CursorCollector
 from statusbar.collectors.simulator import StateSimulator
@@ -26,6 +27,7 @@ from statusbar.config import (
     save_cached_tools,
 )
 from statusbar.config import update_profile as persist_profile_patch
+from statusbar.logging_setup import redact_secrets
 from statusbar.models import (
     ActivityState,
     CollectorDiagnostic,
@@ -82,11 +84,16 @@ class StatusbarEngine:
         preview_window_factory: Callable[[Callable[[], bytes]], PreviewWindow] | None = None,
         fast_poll_sec: float = FAST_POLL_SEC,
         slow_poll_sec: float = SLOW_POLL_SEC,
+        log_file: Path | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self._render_lock = threading.Lock()
         self._fast_poll_sec = fast_poll_sec
         self._slow_poll_sec = slow_poll_sec
+        self._log_file = log_file
+        # Per-source error bookkeeping, used to log only on transitions and for /api/health.
+        self._poll_errors: dict[str, tuple[str, datetime]] = {}
+        self._logged_status_errors: dict[ToolId, str | None] = {}
         self._profile_path = profile_path
         self._state_cache_path = state_cache_path or default_state_cache_path(profile_path)
         self._profile = load_profile(profile_path)
@@ -167,7 +174,7 @@ class StatusbarEngine:
             threads.append(
                 threading.Thread(
                     target=self._poll_loop,
-                    args=(f"collector:{tid.value}", lambda t=tid: self._poll_tool(t), interval),
+                    args=(tid.value, lambda t=tid: self._poll_tool(t), interval),
                     name=f"poll-{tid.value}",
                     daemon=True,
                 )
@@ -305,14 +312,22 @@ class StatusbarEngine:
     def get_health(self) -> HealthResponse:
         with self._lock:
             tools = self._effective_tools_locked()
-            diagnostics = {
-                tid: CollectorDiagnostic(
+            diagnostics: dict[ToolId, CollectorDiagnostic] = {}
+            for tid, status in tools.items():
+                poll_err = self._poll_errors.get(tid.value)
+                diagnostics[tid] = CollectorDiagnostic(
                     connection=status.connection,
                     source_mode=status.source_mode,
+                    error_message=redact_secrets(status.error_message),
+                    last_updated=status.last_updated,
+                    poll_error=poll_err[0] if poll_err else None,
+                    poll_error_at=poll_err[1] if poll_err else None,
                 )
-                for tid, status in tools.items()
-            }
-            return HealthResponse(transport=self._health, collectors=diagnostics)
+            return HealthResponse(
+                transport=self._health,
+                collectors=diagnostics,
+                log_file=str(self._log_file) if self._log_file else None,
+            )
 
     def get_latest_png(self) -> bytes:
         with self._lock:
@@ -342,7 +357,38 @@ class StatusbarEngine:
         status = self._collectors[tid].poll()
         with self._lock:
             self._tools[tid] = status
+            prev_err = self._logged_status_errors.get(tid)
+            self._logged_status_errors[tid] = status.error_message
             self._maybe_save_state_cache_locked()
+        # Log collector-reported degradation only when the message changes.
+        if status.error_message and status.error_message != prev_err:
+            logger.warning(
+                "%s %s: %s",
+                tid.value,
+                status.connection.value,
+                redact_secrets(status.error_message),
+            )
+        elif prev_err and not status.error_message:
+            logger.info("%s recovered (%s)", tid.value, status.connection.value)
+
+    def _run_poll(self, key: str, poll: Callable[[], None]) -> None:
+        """Run one poll, recording/logging unexpected exceptions only on transitions."""
+        try:
+            poll()
+        except Exception as exc:
+            msg = redact_secrets(truncate_text(f"{type(exc).__name__}: {exc}", 160)) or ""
+            with self._lock:
+                prev = self._poll_errors.get(key)
+                self._poll_errors[key] = (msg, utc_now())
+            if prev is None or prev[0] != msg:
+                logger.warning("Poll %s failed: %s", key, msg, exc_info=True)
+            else:
+                logger.debug("Poll %s still failing: %s", key, msg)
+            return
+        with self._lock:
+            recovered = self._poll_errors.pop(key, None) is not None
+        if recovered:
+            logger.info("Poll %s recovered", key)
 
     def _poll_telemetry(self) -> None:
         telem = self._telemetry_collector.poll()
@@ -352,15 +398,9 @@ class StatusbarEngine:
     def poll_collectors_once(self) -> None:
         """Poll all configured collectors once (fault-isolated per collector)."""
         for tid in self._collectors:
-            try:
-                self._poll_tool(tid)
-            except Exception:
-                logger.debug("Collector %s poll failed", tid.value, exc_info=True)
+            self._run_poll(tid.value, lambda t=tid: self._poll_tool(t))
         if self._telemetry_collector is not None:
-            try:
-                self._poll_telemetry()
-            except Exception:
-                logger.debug("Telemetry poll failed", exc_info=True)
+            self._run_poll("telemetry", self._poll_telemetry)
         with self._lock:
             self._maybe_save_state_cache_locked(force=True)
 
@@ -496,10 +536,7 @@ class StatusbarEngine:
 
     def _poll_loop(self, name: str, poll: Callable[[], None], interval: float) -> None:
         while not self._stop_event.is_set():
-            try:
-                poll()
-            except Exception:
-                logger.debug("Poll %s failed", name, exc_info=True)
+            self._run_poll(name, poll)
             self._stop_event.wait(interval)
 
     def _render_loop(self) -> None:
