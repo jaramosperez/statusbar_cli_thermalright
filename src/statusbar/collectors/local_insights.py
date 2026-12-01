@@ -343,6 +343,94 @@ def _parse_jsonl_file_daily(path: Path) -> dict[str, tuple[int, float]]:
     return daily
 
 
+RECENT_BUCKETS = 12
+RECENT_BUCKET_SEC = 300
+# Per transcript: (mtime_ns, size, deduplicated [(epoch seconds, tokens, cost)]).
+_RECENT_FILE_CACHE: dict[str, tuple[int, int, list[tuple[float, int, float]]]] = {}
+
+
+def _parse_record_ts(ts: Any) -> float | None:
+    if not isinstance(ts, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.timestamp()
+
+
+def _parse_jsonl_events(path: Path) -> list[tuple[float, int, float]]:
+    events: list[tuple[float, int, float]] = []
+    seen: set[tuple[str, str]] = set()
+    try:
+        with path.open("r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                if '"usage"' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                msg = rec.get("message")
+                msg_id = msg.get("id") if isinstance(msg, dict) else None
+                if isinstance(msg_id, str) and msg_id:
+                    req = rec.get("requestId")
+                    key = (msg_id, req if isinstance(req, str) else "")
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                ts = _parse_record_ts(rec.get("timestamp"))
+                if ts is None:
+                    continue
+                tokens, cost = _extract_tokens_and_cost(rec)
+                if tokens > 0 or cost > 0.0:
+                    events.append((ts, tokens, cost))
+    except OSError:
+        return []
+    return events
+
+
+def inspect_claude_recent_activity(
+    claude_dir: Path | None = None, *, now: datetime
+) -> dict[str, Any]:
+    """Tokens per 5-minute bucket over the last hour (oldest first) and its USD cost."""
+    projects_dir = (claude_dir or (Path.home() / ".claude")) / "projects"
+    if not projects_dir.is_dir():
+        return {}
+    now_ts = now.timestamp()
+    window = RECENT_BUCKETS * RECENT_BUCKET_SEC
+    buckets = [0] * RECENT_BUCKETS
+    cost = 0.0
+    try:
+        for jsonl in projects_dir.rglob("*.jsonl"):
+            try:
+                st = jsonl.stat()
+            except OSError:
+                continue
+            if st.st_mtime < now_ts - window:
+                continue
+            key = str(jsonl)
+            cached = _RECENT_FILE_CACHE.get(key)
+            if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+                events = cached[2]
+            else:
+                events = _parse_jsonl_events(jsonl)
+                _RECENT_FILE_CACHE[key] = (st.st_mtime_ns, st.st_size, events)
+            for ts, tokens, ev_cost in events:
+                age = now_ts - ts
+                if age < 0 or age >= window:
+                    continue
+                buckets[RECENT_BUCKETS - 1 - int(age // RECENT_BUCKET_SEC)] += tokens
+                cost += ev_cost
+    except OSError:
+        pass
+    return {"activity_buckets": buckets, "cost_last_hour_usd": round(cost, 2)}
+
+
 def local_utc_offset() -> timedelta:
     """The machine's current UTC offset."""
     return datetime.now().astimezone().utcoffset() or timedelta(0)
@@ -812,11 +900,7 @@ def inspect_claude_latest_session(
                         info["context_tokens_text"] = f"{format_compact_tokens(ctx_tok)}/{win_txt}"
                         info["tokens_session"] = ctx_tok + out_tok
 
-            if (
-                "cwd" in info
-                and "active_model" in info
-                and "context_used_percent" in info
-            ):
+            if "cwd" in info and "active_model" in info and "context_used_percent" in info:
                 break
         if session_cost > 0:
             info["cost_session_usd"] = round(session_cost, 2)

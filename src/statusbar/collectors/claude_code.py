@@ -16,6 +16,7 @@ from statusbar.collectors.local_insights import (
     format_compact_tokens,
     inspect_claude_jsonl_usage,
     inspect_claude_latest_session,
+    inspect_claude_recent_activity,
     inspect_ecosystem_counts,
     inspect_git_workspace,
 )
@@ -187,7 +188,8 @@ class ClaudeCodeCollector:
             branch = latest["git_branch"]
         version = base.cli_version or latest.get("cli_version") or detect_cli_version("claude")
 
-        updates: dict[str, Any] = {**eco, **jsonl}
+        recent = inspect_claude_recent_activity(self._claude_dir, now=now)
+        updates: dict[str, Any] = {**eco, **jsonl, **recent}
         # Without a recent statusLine, the latest transcript is fresher than a cached
         # or previous-session value, so it wins.
         live = self._statusline_live(now)
@@ -238,8 +240,7 @@ class ClaudeCodeCollector:
                 or self._status.primary_quota.used_percent is None
                 or self._status.secondary_quota is None
                 or self._last_rate_limit_at is None
-                or (now - self._last_rate_limit_at).total_seconds()
-                >= self._oauth_poll_interval_sec
+                or (now - self._last_rate_limit_at).total_seconds() >= self._oauth_poll_interval_sec
             )
             oauth_res = self._poll_oauth_usage(details.cli_version) if need_oauth else None
 

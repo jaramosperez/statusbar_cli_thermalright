@@ -883,6 +883,139 @@ fn parse_jsonl_file_daily(path: &Path) -> DailyTotals {
     daily
 }
 
+pub const RECENT_BUCKETS: usize = 12;
+pub const RECENT_BUCKET_SEC: i64 = 300;
+
+/// Tokens per 5-minute bucket over the last hour (oldest first) and its USD cost.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RecentActivity {
+    pub buckets: [u64; RECENT_BUCKETS],
+    pub cost_usd: f64,
+}
+
+/// Deduplicated usage events of one transcript: (epoch seconds, tokens, cost).
+type RecentEvents = Vec<(f64, i64, f64)>;
+type RecentFileCache = HashMap<PathBuf, (SystemTime, u64, RecentEvents)>;
+static RECENT_FILE_CACHE: LazyLock<Mutex<RecentFileCache>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Python `datetime.fromisoformat` for transcript timestamps (naive = UTC).
+fn parse_record_ts(ts: &str) -> Option<f64> {
+    if let Ok(dt) = DateTime::parse_from_rfc3339(ts) {
+        return Some(dt.timestamp_micros() as f64 / 1e6);
+    }
+    let naive = NaiveDateTime::parse_from_str(ts, "%Y-%m-%dT%H:%M:%S%.f")
+        .ok()
+        .or_else(|| {
+            NaiveDate::parse_from_str(ts, "%Y-%m-%d")
+                .ok()
+                .and_then(|d| d.and_hms_opt(0, 0, 0))
+        })?;
+    Some(naive.and_utc().timestamp_micros() as f64 / 1e6)
+}
+
+fn parse_jsonl_events(path: &Path) -> RecentEvents {
+    let mut events = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let Ok(f) = File::open(path) else {
+        return events;
+    };
+    for raw in BufReader::new(f).split(b'\n').map_while(Result::ok) {
+        let line = String::from_utf8_lossy(&raw);
+        if !line.contains("\"usage\"") {
+            continue;
+        }
+        let Ok(rec) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if !rec.is_object() {
+            continue;
+        }
+        if let Some(id) = rec
+            .get("message")
+            .and_then(|m| m.get("id"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            let req = rec
+                .get("requestId")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if !seen.insert((id.to_string(), req)) {
+                continue;
+            }
+        }
+        let Some(ts) = rec
+            .get("timestamp")
+            .and_then(Value::as_str)
+            .and_then(parse_record_ts)
+        else {
+            continue;
+        };
+        let (tokens, cost) = extract_tokens_and_cost(&rec);
+        if tokens > 0 || cost > 0.0 {
+            events.push((ts, tokens, cost));
+        }
+    }
+    events
+}
+
+/// Python `inspect_claude_recent_activity`. `None` when there is no projects directory.
+pub fn inspect_claude_recent_activity(
+    claude_dir: Option<&Path>,
+    now: DateTime<Utc>,
+) -> Option<RecentActivity> {
+    let root = claude_dir
+        .map(Path::to_path_buf)
+        .or_else(|| dirs::home_dir().map(|h| h.join(".claude")))
+        .unwrap_or_else(|| PathBuf::from(".claude"));
+    let projects_dir = root.join("projects");
+    if !projects_dir.is_dir() {
+        return None;
+    }
+    let now_ts = now.timestamp_micros() as f64 / 1e6;
+    let window = (RECENT_BUCKETS as i64 * RECENT_BUCKET_SEC) as f64;
+    let mut out = RecentActivity::default();
+    let mut cost = 0.0;
+    let mut files = Vec::new();
+    collect_jsonl_files(&projects_dir, &mut files);
+    for path in files {
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        let mtime = meta.modified().unwrap_or(UNIX_EPOCH);
+        let mtime_ts = mtime
+            .duration_since(UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64());
+        if mtime_ts < now_ts - window {
+            continue;
+        }
+        let size = meta.len();
+        let mut cache = RECENT_FILE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let fresh = cache
+            .get(&path)
+            .is_some_and(|(m, s, _)| *m == mtime && *s == size);
+        if !fresh {
+            cache.insert(path.clone(), (mtime, size, parse_jsonl_events(&path)));
+        }
+        let Some((_, _, events)) = cache.get(&path) else {
+            continue;
+        };
+        for &(ts, tokens, ev_cost) in events {
+            let age = now_ts - ts;
+            if age < 0.0 || age >= window {
+                continue;
+            }
+            let idx = RECENT_BUCKETS - 1 - (age / RECENT_BUCKET_SEC as f64).floor() as usize;
+            out.buckets[idx] += tokens.max(0) as u64;
+            cost += ev_cost;
+        }
+    }
+    out.cost_usd = round2(cost);
+    Some(out)
+}
+
 /// The machine's current UTC offset.
 pub fn local_utc_offset() -> FixedOffset {
     *chrono::Local::now().offset()

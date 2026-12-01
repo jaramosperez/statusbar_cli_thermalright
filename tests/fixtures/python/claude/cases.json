@@ -142,13 +142,26 @@
           "mcps_count": 3,
           "hooks_count": 4,
           "tokens_session": 53300,
-          "tokens_today": 637820,
-          "tokens_month": 645138,
-          "cost_session_usd": 0.25,
-          "cost_today_usd": 1.67,
-          "cost_month_usd": 2.37,
-          "activity_buckets": null,
-          "cost_last_hour_usd": null
+          "tokens_today": 651620,
+          "tokens_month": 658938,
+          "cost_session_usd": 0.29,
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            4600,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4600,
+            0
+          ],
+          "cost_last_hour_usd": 0.03
         }
       },
       {
@@ -189,13 +202,26 @@
           "mcps_count": 3,
           "hooks_count": 4,
           "tokens_session": 76400,
-          "tokens_today": 637820,
-          "tokens_month": 645138,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
           "cost_session_usd": 1.46,
-          "cost_today_usd": 1.67,
-          "cost_month_usd": 2.37,
-          "activity_buckets": null,
-          "cost_last_hour_usd": null
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
         }
       },
       {
@@ -236,13 +262,26 @@
           "mcps_count": 3,
           "hooks_count": 4,
           "tokens_session": 76400,
-          "tokens_today": 637820,
-          "tokens_month": 645138,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
           "cost_session_usd": 1.46,
-          "cost_today_usd": 1.67,
-          "cost_month_usd": 2.37,
-          "activity_buckets": null,
-          "cost_last_hour_usd": null
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
         }
       },
       {
@@ -283,13 +322,26 @@
           "mcps_count": 3,
           "hooks_count": 4,
           "tokens_session": 76400,
-          "tokens_today": 637820,
-          "tokens_month": 645138,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
           "cost_session_usd": 1.46,
-          "cost_today_usd": 1.67,
-          "cost_month_usd": 2.37,
-          "activity_buckets": null,
-          "cost_last_hour_usd": null
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
         }
       },
       {
@@ -330,13 +382,26 @@
           "mcps_count": 3,
           "hooks_count": 4,
           "tokens_session": 76400,
-          "tokens_today": 637820,
-          "tokens_month": 645138,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
           "cost_session_usd": 1.46,
-          "cost_today_usd": 1.67,
-          "cost_month_usd": 2.37,
-          "activity_buckets": null,
-          "cost_last_hour_usd": null
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
         }
       },
       {
@@ -377,13 +442,26 @@
           "mcps_count": 3,
           "hooks_count": 4,
           "tokens_session": 76400,
-          "tokens_today": 637820,
-          "tokens_month": 645138,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
           "cost_session_usd": 1.46,
-          "cost_today_usd": 1.67,
-          "cost_month_usd": 2.37,
-          "activity_buckets": null,
-          "cost_last_hour_usd": null
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
         }
       },
       {
@@ -424,13 +502,26 @@
           "mcps_count": 3,
           "hooks_count": 4,
           "tokens_session": 76400,
-          "tokens_today": 637820,
-          "tokens_month": 645138,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
           "cost_session_usd": 1.46,
-          "cost_today_usd": 1.67,
-          "cost_month_usd": 2.37,
-          "activity_buckets": null,
-          "cost_last_hour_usd": null
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
         }
       },
       {
@@ -471,13 +562,26 @@
           "mcps_count": 3,
           "hooks_count": 4,
           "tokens_session": 76400,
-          "tokens_today": 637820,
-          "tokens_month": 645138,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
           "cost_session_usd": 1.46,
-          "cost_today_usd": 1.67,
-          "cost_month_usd": 2.37,
-          "activity_buckets": null,
-          "cost_last_hour_usd": null
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
         }
       }
     ],
@@ -541,13 +645,26 @@
           "mcps_count": 3,
           "hooks_count": 4,
           "tokens_session": 5,
-          "tokens_today": 637820,
-          "tokens_month": 645138,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
           "cost_session_usd": 0.5,
-          "cost_today_usd": 1.67,
-          "cost_month_usd": 2.37,
-          "activity_buckets": null,
-          "cost_last_hour_usd": null
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            4600,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4600,
+            0
+          ],
+          "cost_last_hour_usd": 0.03
         }
       }
     ],
@@ -613,13 +730,26 @@
           "mcps_count": 3,
           "hooks_count": 4,
           "tokens_session": 53300,
-          "tokens_today": 637820,
-          "tokens_month": 645138,
-          "cost_session_usd": 0.25,
-          "cost_today_usd": 1.67,
-          "cost_month_usd": 2.37,
-          "activity_buckets": null,
-          "cost_last_hour_usd": null
+          "tokens_today": 651620,
+          "tokens_month": 658938,
+          "cost_session_usd": 0.29,
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
         }
       }
     ],

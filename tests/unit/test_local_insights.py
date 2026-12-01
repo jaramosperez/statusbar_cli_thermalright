@@ -105,13 +105,7 @@ def test_inspect_git_workspace(tmp_path: Path) -> None:
 
 def test_inspect_antigravity_transcript_and_hooks(tmp_path: Path) -> None:
     ag_logs = (
-        tmp_path
-        / ".gemini"
-        / "antigravity-cli"
-        / "brain"
-        / "conv-1"
-        / ".system_generated"
-        / "logs"
+        tmp_path / ".gemini" / "antigravity-cli" / "brain" / "conv-1" / ".system_generated" / "logs"
     )
     ag_logs.mkdir(parents=True)
     tr_path = ag_logs / "transcript.jsonl"
@@ -268,3 +262,31 @@ def test_claude_context_window_stays_1m_after_compact(tmp_path: Path) -> None:
     info = inspect_claude_latest_session(tmp_path / ".claude", ttl_sec=0.0)
     assert info["context_tokens_text"] == "120.0K/1M"
     assert info["context_used_percent"] == 12.0
+
+
+def test_recent_activity_buckets_dedup_and_cost(tmp_path: Path) -> None:
+    from statusbar.collectors.local_insights import inspect_claude_recent_activity
+
+    proj = tmp_path / ".claude" / "projects" / "repo-r"
+    proj.mkdir(parents=True)
+    usage = {"input_tokens": 100_000, "output_tokens": 10_000}  # $0.30 on Sonnet 5.5
+
+    def rec(ts: str, msg_id: str) -> str:
+        msg = {"id": msg_id, "model": "claude-sonnet-5-5", "usage": usage}
+        return json.dumps({"timestamp": ts, "requestId": f"r-{msg_id}", "message": msg})
+
+    lines = [
+        rec("2026-11-30T14:05:00Z", "old"),  # 62 min ago: outside the window
+        rec("2026-11-30T14:10:00Z", "a"),  # 57m42s ago -> bucket 0
+        rec("2026-11-30T15:00:00Z", "b"),  # 7m42s ago -> bucket 10
+        rec("2026-11-30T15:00:00Z", "b"),  # duplicate content-block line
+        rec("2026-11-30T15:07:00Z", "c"),  # 42s ago -> bucket 11
+        json.dumps({"timestamp": "bad", "message": {"usage": usage}}),
+    ]
+    (proj / "s.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    now = datetime(2026, 11, 30, 15, 7, 42, tzinfo=UTC)
+    info = inspect_claude_recent_activity(tmp_path / ".claude", now=now)
+    assert info["activity_buckets"] == [110_000] + [0] * 9 + [110_000, 110_000]
+    assert info["cost_last_hour_usd"] == 0.9
+    assert inspect_claude_recent_activity(tmp_path / "missing", now=now) == {}

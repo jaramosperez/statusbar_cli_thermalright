@@ -1,2 +1,6 @@
 {"type": "user", "cwd": "C:/work/demo-project", "gitBranch": "feature/x"}
+{"timestamp": "2026-11-30T14:00:00Z", "requestId": "req_recent", "message": {"id": "msg_r0", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 4000, "output_tokens": 600}}}
+{"timestamp": "2026-11-30T14:30:00Z", "requestId": "req_recent", "message": {"id": "msg_r1", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 4000, "output_tokens": 600}}}
+{"timestamp": "2026-11-30T15:00:00Z", "requestId": "req_recent", "message": {"id": "msg_r2", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 4000, "output_tokens": 600}}}
+{"timestamp": "2026-11-30T15:00:00Z", "requestId": "req_recent", "message": {"id": "msg_r2", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 4000, "output_tokens": 600}}}
 {"timestamp": "2026-11-30T14:00:00Z", "cwd": "C:/work/demo-project", "gitBranch": "feature/x", "version": "2.1.80", "costUSD": 0.25, "message": {"model": "claude-sonnet-4-5-20250929", "usage": {"input_tokens": 1000, "cache_creation_input_tokens": 2000, "cache_read_input_tokens": 50000, "output_tokens": 300}}}

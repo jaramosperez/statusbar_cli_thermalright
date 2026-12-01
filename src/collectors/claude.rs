@@ -9,8 +9,8 @@ use serde_json::Value;
 
 use crate::collectors::local_insights::{
     detect_cli_version, format_compact_tokens, inspect_claude_jsonl_usage,
-    inspect_claude_latest_session, inspect_ecosystem_counts, inspect_git_workspace, json_int,
-    local_utc_offset, round2,
+    inspect_claude_latest_session, inspect_claude_recent_activity, inspect_ecosystem_counts,
+    inspect_git_workspace, json_int, local_utc_offset, round2,
 };
 use crate::collectors::{degrade_status, ToolCollector};
 use crate::models::{
@@ -293,6 +293,10 @@ impl ClaudeCodeCollector {
             d.tokens_month = Some(j.tokens_month);
             d.cost_today_usd = Some(j.cost_today_usd);
             d.cost_month_usd = Some(j.cost_month_usd);
+        }
+        if let Some(r) = inspect_claude_recent_activity(Some(&self.claude_dir), now) {
+            d.activity_buckets = Some(r.buckets.to_vec());
+            d.cost_last_hour_usd = Some(r.cost_usd);
         }
         // Without a recent statusLine, the latest transcript is fresher than a cached
         // or previous-session value, so it wins.

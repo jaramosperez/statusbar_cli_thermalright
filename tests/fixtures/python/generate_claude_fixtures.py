@@ -85,6 +85,25 @@ def build_homes() -> dict[str, float]:
         f"{full}/.claude/projects/proj-b/session2.jsonl",
         [
             {"type": "user", "cwd": "C:/work/demo-project", "gitBranch": "feature/x"},
+            # Last-hour activity (NOW = 15:07:42Z): 14:30 -> bucket 4, 15:00 twice with the
+            # same ids -> counted once in bucket 10, 14:00 is outside the window.
+            *[
+                {
+                    "timestamp": ts,
+                    "requestId": "req_recent",
+                    "message": {
+                        "id": mid,
+                        "model": "claude-sonnet-5-5",
+                        "usage": {"input_tokens": 4000, "output_tokens": 600},
+                    },
+                }
+                for ts, mid in (
+                    ("2026-11-30T14:00:00Z", "msg_r0"),
+                    ("2026-11-30T14:30:00Z", "msg_r1"),
+                    ("2026-11-30T15:00:00Z", "msg_r2"),
+                    ("2026-11-30T15:00:00Z", "msg_r2"),
+                )
+            ],
             {
                 "timestamp": "2026-11-30T14:00:00Z",
                 "cwd": "C:/work/demo-project",
