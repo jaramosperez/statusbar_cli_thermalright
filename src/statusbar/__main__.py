@@ -14,6 +14,25 @@ from statusbar.logging_setup import configure_logging, default_log_path
 from statusbar.models import LayoutMode, OutputMode, ThemeMode, UsbFrameFormat
 from statusbar.transports.preview_server import create_app
 
+_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _local_host(value: str) -> str:
+    """argparse type: the server must never bind to a non-loopback interface."""
+    host = value.strip().lower()
+    if host not in _LOCAL_HOSTS:
+        raise argparse.ArgumentTypeError(
+            f"--host must be a loopback address ({', '.join(sorted(_LOCAL_HOSTS))}), got {value!r}"
+        )
+    return host
+
+
+def _port(value: str) -> int:
+    port = int(value)
+    if not 1024 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"--port must be between 1024 and 65535, got {port}")
+    return port
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -30,12 +49,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--host",
+        type=_local_host,
         default=None,
-        help="Localhost bind host (default: 127.0.0.1)",
+        help="Loopback bind host for this run only (default: profile, 127.0.0.1)",
     )
     parser.add_argument(
         "--port",
-        type=int,
+        type=_port,
         default=None,
         help="Localhost port (default: 18480)",
     )
