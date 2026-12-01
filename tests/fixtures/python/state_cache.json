@@ -41,7 +41,22 @@
       "tokens_month": null,
       "cost_session_usd": null,
       "cost_today_usd": 12.75,
-      "cost_month_usd": null
+      "cost_month_usd": null,
+      "activity_buckets": [
+        0,
+        0,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        120,
+        4000,
+        9
+      ],
+      "cost_last_hour_usd": 1.23
     }
   },
   "cursor": {
@@ -81,7 +96,9 @@
       "tokens_month": null,
       "cost_session_usd": null,
       "cost_today_usd": null,
-      "cost_month_usd": null
+      "cost_month_usd": null,
+      "activity_buckets": null,
+      "cost_last_hour_usd": null
     }
   }
 }

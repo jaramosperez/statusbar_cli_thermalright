@@ -826,7 +826,9 @@
             "tokens_month": 395700,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -871,7 +873,9 @@
             "tokens_month": 395700,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -916,7 +920,9 @@
             "tokens_month": 395700,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -956,7 +962,9 @@
             "tokens_month": 395700,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         }
       ],
@@ -1139,7 +1147,9 @@
             "tokens_month": 395700,
             "cost_session_usd": 0.46,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -1184,7 +1194,9 @@
             "tokens_month": 395700,
             "cost_session_usd": 0.46,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -1229,7 +1241,9 @@
             "tokens_month": 395700,
             "cost_session_usd": 0.46,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -1274,7 +1288,9 @@
             "tokens_month": 395700,
             "cost_session_usd": 0.46,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -1319,7 +1335,9 @@
             "tokens_month": 395700,
             "cost_session_usd": 0.46,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -1364,7 +1382,9 @@
             "tokens_month": 395700,
             "cost_session_usd": 0.46,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         }
       ],
@@ -1459,7 +1479,9 @@
             "tokens_month": 395700,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -1494,7 +1516,9 @@
             "tokens_month": 395700,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -1534,7 +1558,9 @@
             "tokens_month": 395700,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         }
       ],
@@ -1596,7 +1622,9 @@
             "tokens_month": 395700,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         }
       ],
@@ -1719,7 +1747,9 @@
             "tokens_month": 395700,
             "cost_session_usd": 0.46,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         }
       ],

@@ -109,6 +109,7 @@ fn rich_claude_details(
         cost_session_usd: Some(sess_cost),
         cost_today_usd: Some(6.85),
         cost_month_usd: Some(184.40),
+        ..Default::default()
     }
 }
 

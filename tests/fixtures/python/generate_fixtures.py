@@ -94,6 +94,8 @@ def main() -> None:
                     git_modified=3,
                     tokens_today=9_870_000,
                     cost_today_usd=12.75,
+                    activity_buckets=[0, 0, 3, 0, 0, 0, 0, 0, 0, 120, 4000, 9],
+                    cost_last_hour_usd=1.23,
                     plugins_count=2,
                     last_activity_at=NOW,
                 ),

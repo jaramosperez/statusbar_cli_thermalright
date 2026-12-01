@@ -44,7 +44,9 @@
             "tokens_month": 1234567890,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -89,7 +91,9 @@
             "tokens_month": null,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -129,7 +133,9 @@
             "tokens_month": null,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         }
       ],
@@ -174,7 +180,9 @@
             "tokens_month": null,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -219,7 +227,9 @@
             "tokens_month": 1234567890,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         },
         {
@@ -264,7 +274,9 @@
             "tokens_month": null,
             "cost_session_usd": null,
             "cost_today_usd": null,
-            "cost_month_usd": null
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
           }
         }
       ],
@@ -315,7 +327,9 @@
           "tokens_month": null,
           "cost_session_usd": null,
           "cost_today_usd": null,
-          "cost_month_usd": null
+          "cost_month_usd": null,
+          "activity_buckets": null,
+          "cost_last_hour_usd": null
         }
       },
       "http://127.0.0.1:52011",
@@ -360,7 +374,9 @@
           "tokens_month": null,
           "cost_session_usd": null,
           "cost_today_usd": null,
-          "cost_month_usd": null
+          "cost_month_usd": null,
+          "activity_buckets": null,
+          "cost_last_hour_usd": null
         }
       },
       null,
@@ -410,7 +426,9 @@
           "tokens_month": 1234567890,
           "cost_session_usd": null,
           "cost_today_usd": null,
-          "cost_month_usd": null
+          "cost_month_usd": null,
+          "activity_buckets": null,
+          "cost_last_hour_usd": null
         }
       },
       null,

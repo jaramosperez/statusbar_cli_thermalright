@@ -140,3 +140,13 @@ fn simulator_presets_match_python() {
         );
     }
 }
+
+#[test]
+fn state_cache_from_older_versions_loads_without_activity_fields() {
+    let details: statusbar::models::ToolDetails =
+        serde_json::from_value(serde_json::json!({"cwd_name": "repo", "tokens_today": 5}))
+            .expect("older details deserialize");
+    assert_eq!(details.activity_buckets, None);
+    assert_eq!(details.cost_last_hour_usd, None);
+    assert_eq!(details.tokens_today, Some(5));
+}

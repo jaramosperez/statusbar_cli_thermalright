@@ -25,3 +25,4 @@ Thumbs.db
 .idea/
 coverage.xml
 /render-parity/
+.superpowers/

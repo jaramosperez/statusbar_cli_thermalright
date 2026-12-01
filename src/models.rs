@@ -246,6 +246,10 @@ pub struct ToolDetails {
     pub cost_session_usd: Option<f64>,
     pub cost_today_usd: Option<f64>,
     pub cost_month_usd: Option<f64>,
+    /// Last 60 min in 5-min buckets (tokens, oldest first).
+    pub activity_buckets: Option<Vec<u64>>,
+    /// Estimated USD spent in the last 60 min.
+    pub cost_last_hour_usd: Option<f64>,
 }
 
 impl ToolDetails {
