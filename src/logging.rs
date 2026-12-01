@@ -16,10 +16,16 @@ pub const LOG_BACKUP_COUNT: usize = 3;
 /// `%LOCALAPPDATA%\statusbar\logs\statusbar.log` (or `~/.local/state/statusbar/`).
 pub fn default_log_path() -> PathBuf {
     match std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
-        Some(local) => PathBuf::from(local).join("statusbar/logs/statusbar.log"),
+        Some(local) => PathBuf::from(local)
+            .join("statusbar")
+            .join("logs")
+            .join("statusbar.log"),
         None => dirs::home_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join(".local/state/statusbar/statusbar.log"),
+            .join(".local")
+            .join("state")
+            .join("statusbar")
+            .join("statusbar.log"),
     }
 }
 

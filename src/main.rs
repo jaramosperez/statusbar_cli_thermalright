@@ -9,13 +9,13 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
+use statusbar::app::{run_serve, ServeArgs};
 use statusbar::collectors::simulator::StateSimulator;
 use statusbar::config::load_profile;
-use statusbar::engine::{Engine, EngineConfig};
 use statusbar::hooks::{installer, run_hook, HookTool};
 use statusbar::models::{
-    LayoutMode, OutputMode, SimulationPreset, SimulationState, SystemTelemetry, TerminalViewMode,
-    ThemeMode, ToolId, ToolStatus, UsbFrameFormat,
+    LayoutMode, SimulationPreset, SimulationState, SystemTelemetry, TerminalViewMode, ThemeMode,
+    ToolId, ToolStatus, UsbFrameFormat,
 };
 use statusbar::renderer::CanvasRenderer;
 use statusbar::usb::{FrameTransport, ThermalrightUsbTransport};
@@ -31,34 +31,13 @@ struct Cli {
     #[arg(long, global = true)]
     profile: Option<PathBuf>,
 
-    /// Override output mode (trcc_coexist or direct_hardware)
-    #[arg(long, value_enum)]
-    mode: Option<OutputMode>,
-
-    /// Loopback bind host for this run only (default: profile, 127.0.0.1)
-    #[arg(long, value_parser = parse_local_host)]
-    host: Option<String>,
-
-    /// Localhost port (default: profile, 18480)
-    #[arg(long, value_parser = clap::value_parser!(u16).range(1024..=65535))]
-    port: Option<u16>,
-
-    /// Open the borderless 480x480 desktop preview window
-    #[arg(long)]
-    preview_window: bool,
-
     /// Log verbosity: DEBUG, INFO, WARNING, ERROR (default: INFO when serving,
     /// WARNING for one-shot commands)
     #[arg(long, global = true, value_parser = ["DEBUG", "INFO", "WARNING", "ERROR"], ignore_case = true)]
     log_level: Option<String>,
 
-    /// Rotating log file when serving (default: %LOCALAPPDATA%\statusbar\logs)
-    #[arg(long)]
-    log_file: Option<PathBuf>,
-
-    /// Disable file logging (console only)
-    #[arg(long)]
-    no_log_file: bool,
+    #[command(flatten)]
+    serve: ServeArgs,
 
     #[command(subcommand)]
     command: Option<Command>,
@@ -145,110 +124,6 @@ fn report_hooks(verb: &str, results: Vec<(&'static str, std::io::Result<PathBuf>
         }
     }
     code
-}
-
-/// The server must never bind to a non-loopback interface.
-fn parse_local_host(value: &str) -> Result<String, String> {
-    let host = value.trim().to_lowercase();
-    if statusbar::server::LOCAL_HOSTNAMES.contains(&host.as_str()) {
-        Ok(host)
-    } else {
-        Err(format!(
-            "--host must be a loopback address (127.0.0.1, ::1, localhost), got {value:?}"
-        ))
-    }
-}
-
-fn run_serve(cli: &Cli) -> ExitCode {
-    use statusbar::logging::{configure_logging, default_log_path, parse_level};
-    let log_path =
-        (!cli.no_log_file).then(|| cli.log_file.clone().unwrap_or_else(default_log_path));
-    let level = parse_level(cli.log_level.as_deref().unwrap_or("INFO"));
-    let log_file = configure_logging(level, log_path.as_deref());
-    log::info!(
-        "Statusbar starting (log file: {})",
-        log_file
-            .as_ref()
-            .map_or("disabled".to_string(), |p| p.display().to_string())
-    );
-
-    let engine = Engine::new(EngineConfig::production(cli.profile.clone(), log_file));
-    let mut patch = serde_json::Map::new();
-    if let Some(mode) = cli.mode {
-        patch.insert("output_mode".into(), mode.as_str().into());
-    }
-    if cli.preview_window {
-        patch.insert("show_preview_window".into(), true.into());
-    }
-    if !patch.is_empty() {
-        if let Err(e) = engine.update_profile(&serde_json::Value::Object(patch)) {
-            eprintln!("ERROR: {e}");
-            return ExitCode::FAILURE;
-        }
-    }
-    let profile = engine.get_profile();
-    let host = cli.host.clone().unwrap_or(profile.bind_host);
-    let port = cli.port.unwrap_or(profile.bind_port);
-    let addr = statusbar::server::bind_addr(&host, port);
-
-    let rt = match tokio::runtime::Runtime::new() {
-        Ok(rt) => rt,
-        Err(e) => {
-            eprintln!("ERROR: cannot start async runtime: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    engine.start();
-    log::info!("Statusbar listening on http://{host}:{port}");
-    let result = rt.block_on(statusbar::server::serve(engine.clone(), addr, async {
-        shutdown_signal().await;
-        log::info!("Shutting down");
-    }));
-    engine.stop();
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            log::error!("Server error on {addr}: {e}");
-            eprintln!("ERROR: cannot serve on {addr}: {e}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-/// Ctrl+C, or closing the console / logging off / shutting down on Windows (SIGTERM
-/// elsewhere), so the state cache is saved and USB released on every normal exit.
-async fn shutdown_signal() {
-    #[cfg(windows)]
-    {
-        use tokio::signal::windows;
-        let (Ok(mut close), Ok(mut shutdown), Ok(mut logoff)) = (
-            windows::ctrl_close(),
-            windows::ctrl_shutdown(),
-            windows::ctrl_logoff(),
-        ) else {
-            let _ = tokio::signal::ctrl_c().await;
-            return;
-        };
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = close.recv() => {}
-            _ = shutdown.recv() => {}
-            _ = logoff.recv() => {}
-        }
-    }
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        match signal(SignalKind::terminate()) {
-            Ok(mut term) => tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = term.recv() => {}
-            },
-            Err(_) => {
-                let _ = tokio::signal::ctrl_c().await;
-            }
-        }
-    }
 }
 
 /// Parse decimal or 0x-prefixed hex, like Python's `int(x, 0)`.
@@ -419,7 +294,7 @@ fn main() -> ExitCode {
             installer::install_all_hooks(&installer::current_exe()),
         ),
         Some(Command::UninstallHooks) => report_hooks("Removed", installer::uninstall_all_hooks()),
-        None => run_serve(&cli),
+        None => run_serve(cli.profile.clone(), cli.log_level.as_deref(), &cli.serve),
     }
 }
 

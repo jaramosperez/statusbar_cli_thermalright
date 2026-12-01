@@ -1,5 +1,6 @@
 //! Statusbar — Thermalright Grand Vision 360 AI Panel (Rust implementation).
 
+pub mod app;
 pub mod collectors;
 pub mod config;
 pub mod diagnose;
