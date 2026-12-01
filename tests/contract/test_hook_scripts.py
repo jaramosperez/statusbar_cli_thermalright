@@ -296,3 +296,33 @@ def test_agy_statusline_hook_and_settings_installer(tmp_path: Path) -> None:
     s_after = json.loads(settings_cfg.read_text(encoding="utf-8"))
     assert s_after["colorScheme"] == "tokyo night"
     assert "statusLine" not in s_after
+
+
+def test_resolve_event_url_reads_profile_and_validates_host(
+    tmp_path: Path,
+    monkeypatch: object,
+) -> None:
+    from statusbar.hooks._common import resolve_event_url
+
+    prof = tmp_path / "profile.json"
+    prof.write_text(json.dumps({"bind_host": "localhost", "bind_port": 18499}), encoding="utf-8")
+
+    monkeypatch.delenv("STATUSBAR_URL", raising=False)  # type: ignore[attr-defined]
+    assert (
+        resolve_event_url("antigravity", profile_path=prof)
+        == "http://127.0.0.1:18499/api/events/antigravity"
+    )
+
+    # Non-localhost host is rejected -> falls back to default 18480
+    prof.write_text(json.dumps({"bind_host": "0.0.0.0", "bind_port": 19999}), encoding="utf-8")
+    assert (
+        resolve_event_url("claude_code", profile_path=prof)
+        == "http://127.0.0.1:18480/api/events/claude_code"
+    )
+
+    # Explicit STATUSBAR_URL overrides profile.json
+    monkeypatch.setenv("STATUSBAR_URL", "http://127.0.0.1:18555/")  # type: ignore[attr-defined]
+    assert (
+        resolve_event_url("cursor", profile_path=prof)
+        == "http://127.0.0.1:18555/api/events/cursor"
+    )

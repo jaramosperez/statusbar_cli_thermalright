@@ -343,23 +343,22 @@ def main(argv: list[str] | None = None) -> int:
     patch: dict[str, object] = {}
     if args.mode is not None:
         patch["output_mode"] = args.mode
-    if args.host is not None:
-        patch["bind_host"] = args.host
-    if args.port is not None:
-        patch["bind_port"] = args.port
     if args.preview_window:
         patch["show_preview_window"] = True
     if patch:
         engine.update_profile(patch)
 
     profile = engine.get_profile()
+    bind_host = args.host or profile.bind_host
+    bind_port = args.port or profile.bind_port
+    logger.info("Statusbar listening on http://%s:%d", bind_host, bind_port)
     app = create_app(engine)
     engine.start()
     try:
         uvicorn.run(
             app,
-            host=profile.bind_host,
-            port=profile.bind_port,
+            host=bind_host,
+            port=bind_port,
             log_level="warning",
         )
     finally:

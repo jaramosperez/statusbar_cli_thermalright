@@ -6,27 +6,17 @@ import argparse
 import json
 import os
 import sys
-import urllib.request
 from typing import Any
+
+from statusbar.hooks._common import post_event, resolve_event_url
 
 
 def _default_url() -> str:
-    return os.environ.get("STATUSBAR_URL", "http://127.0.0.1:18480") + "/api/events/claude_code"
+    return resolve_event_url("claude_code")
 
 
 def _post_event(url: str, payload: dict[str, Any]) -> None:
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=data,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=0.25):
-            pass
-    except Exception:
-        pass
+    post_event(url, payload)
 
 
 def _extract_cwd(parsed: dict[str, Any]) -> str | None:
