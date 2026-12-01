@@ -18,6 +18,10 @@ pub const ENDPOINT_OUT: u8 = 0x01;
 pub const ENDPOINT_IN: u8 = 0x81;
 pub const CHUNK_SIZE: usize = 16384;
 pub const ZLP_BOUNDARY: usize = 512;
+/// Per-transfer timeout, same as the Python transport (pyusb `timeout=1500`).
+pub const USB_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+/// Handshake response read size, same as the Python transport.
+pub const HANDSHAKE_READ_LEN: usize = 1024;
 
 #[derive(Debug, Error)]
 pub enum UsbTransportError {
@@ -110,6 +114,12 @@ pub fn encode_frame_payload(
     }
 }
 
+/// Extract (PM, SUB) panel identifiers from the handshake response.
+/// Offsets match the verified Python transport: PM at byte 24, SUB at byte 36.
+pub fn parse_handshake_response(resp: &[u8]) -> (Option<u8>, Option<u8>) {
+    (resp.get(24).copied(), resp.get(36).copied())
+}
+
 pub fn iter_bulk_chunks(packet: &[u8], chunk_size: usize) -> impl Iterator<Item = &[u8]> {
     packet.chunks(chunk_size.max(1))
 }
@@ -172,16 +182,29 @@ impl ThermalrightUsbTransport {
         (self.ep_out, self.ep_in)
     }
 
+    /// One bulk OUT transfer with [`USB_TIMEOUT`]. Dropping the nusb future on
+    /// timeout cancels the transfer, so a stalled panel cannot hang the caller.
+    fn write_one(&self, intf: &Interface, data: Vec<u8>) -> Result<(), UsbTransportError> {
+        let comp = self
+            .rt
+            .block_on(async {
+                tokio::time::timeout(USB_TIMEOUT, intf.bulk_out(self.ep_out, data)).await
+            })
+            .map_err(|_| UsbTransportError::Unavailable("USB bulk write timed out".to_string()))?;
+        comp.status.map_err(|e| {
+            UsbTransportError::Unavailable(format!(
+                "Thermalright {:04X}:{:04X} write failed (device disconnected or TRCC took over): {e}",
+                self.vid, self.pid
+            ))
+        })
+    }
+
     fn bulk_write(&self, intf: &Interface, data: &[u8]) -> Result<(), UsbTransportError> {
         for chunk in iter_bulk_chunks(data, CHUNK_SIZE) {
-            let fut = intf.bulk_out(self.ep_out, chunk.to_vec());
-            let comp = self.rt.block_on(fut);
-            comp.status
-                .map_err(|e| UsbTransportError::Unavailable(format!("USB bulk write failed: {e}")))?;
+            self.write_one(intf, chunk.to_vec())?;
         }
         if !data.is_empty() && data.len().is_multiple_of(ZLP_BOUNDARY) {
-            let comp = self.rt.block_on(intf.bulk_out(self.ep_out, Vec::new()));
-            let _ = comp.status;
+            self.write_one(intf, Vec::new())?;
         }
         Ok(())
     }
@@ -200,7 +223,10 @@ impl FrameTransport for ThermalrightUsbTransport {
                 self.vid, self.pid, fmt_tag, pm, sub
             );
         }
-        format!("Thermalright {:04X}:{:04X} [{}]", self.vid, self.pid, fmt_tag)
+        format!(
+            "Thermalright {:04X}:{:04X} [{}]",
+            self.vid, self.pid, fmt_tag
+        )
     }
 
     fn open(&mut self) -> Result<(), UsbTransportError> {
@@ -231,29 +257,27 @@ impl FrameTransport for ThermalrightUsbTransport {
             ))
         })?;
 
-        let hs = build_handshake_packet();
-        let write_comp = self.rt.block_on(intf.bulk_out(self.ep_out, hs.to_vec()));
-        if let Err(e) = write_comp.status {
-            return Err(UsbTransportError::Unavailable(format!(
-                "USB handshake write failed: {e}"
-            )));
-        }
-
-        // Brief read for PM/SUB response (ignore timeout on silent panel variants)
-        let read_fut = async {
+        // Handshake: write 64 bytes, then read the PM/SUB response. Like the Python
+        // transport, a missing response fails open() so the engine falls back to preview.
+        self.write_one(&intf, build_handshake_packet().to_vec())?;
+        let read = self.rt.block_on(async {
             tokio::time::timeout(
-                std::time::Duration::from_millis(500),
-                intf.bulk_in(self.ep_in, RequestBuffer::new(64)),
+                USB_TIMEOUT,
+                intf.bulk_in(self.ep_in, RequestBuffer::new(HANDSHAKE_READ_LEN)),
             )
             .await
-        };
-        if let Ok(comp) = self.rt.block_on(read_fut) {
-            if comp.status.is_ok() {
-                self.pm = comp.data.get(24).copied();
-                self.sub = comp.data.get(28).copied();
-                self.handshake_response = comp.data;
-            }
-        }
+        });
+        let comp = read.map_err(|_| {
+            UsbTransportError::Unavailable(format!(
+                "Thermalright {:04X}:{:04X} did not answer the handshake; close TRCC or verify WinUSB driver.",
+                self.vid, self.pid
+            ))
+        })?;
+        comp.status.map_err(|e| {
+            UsbTransportError::Unavailable(format!("USB handshake read failed: {e}"))
+        })?;
+        (self.pm, self.sub) = parse_handshake_response(&comp.data);
+        self.handshake_response = comp.data;
 
         self.interface = Some(intf);
         Ok(())
@@ -279,5 +303,111 @@ impl FrameTransport for ThermalrightUsbTransport {
 impl Drop for ThermalrightUsbTransport {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sha2::{Digest, Sha256};
+
+    // Reference values produced by the verified Python transport
+    // (statusbar.transports.thermalright_usb) for the same inputs.
+    const PY_HANDSHAKE: &str = "12345678000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000";
+    const PY_HDR_JPEG_12345: &str = "1234567802000000e0010000e0010000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000039300000";
+    const PY_HDR_RGB565_460800: &str = "1234567803000000e0010000e0010000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000080700";
+    const PY_RGB565_LE_SHA256: &str =
+        "30b6ab1d9f0b08a3e1b5ab3afd58b395a2016d83153243788d150833db9b0b06";
+    const PY_RGB565_BE_SHA256: &str =
+        "69e26c93bcb0c9679a64b707b6caf1a7c0b30ff27fd943ada27ff5c9a5fe977d";
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn gradient() -> RgbImage {
+        RgbImage::from_fn(480, 480, |x, y| {
+            image::Rgb([(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8])
+        })
+    }
+
+    #[test]
+    fn handshake_matches_python() {
+        assert_eq!(hex(&build_handshake_packet()), PY_HANDSHAKE);
+    }
+
+    #[test]
+    fn frame_headers_match_python() {
+        assert_eq!(
+            hex(&build_frame_header(12345, 480, 480, UsbFrameFormat::Jpeg)),
+            PY_HDR_JPEG_12345
+        );
+        assert_eq!(
+            hex(&build_frame_header(
+                460_800,
+                480,
+                480,
+                UsbFrameFormat::Rgb565
+            )),
+            PY_HDR_RGB565_460800
+        );
+    }
+
+    #[test]
+    fn rgb565_payloads_match_python() {
+        let img = gradient();
+        for (fmt, want) in [
+            (UsbFrameFormat::Rgb565, PY_RGB565_LE_SHA256),
+            (UsbFrameFormat::Rgb565Be, PY_RGB565_BE_SHA256),
+        ] {
+            let payload = encode_frame_payload(&img, fmt, 90).unwrap();
+            assert_eq!(payload.len(), 460_800);
+            assert_eq!(hex(&Sha256::digest(&payload)), want, "{fmt:?}");
+        }
+    }
+
+    /// Return (h, v) sampling factors per component from the JPEG SOF0/SOF1/SOF2 marker.
+    fn jpeg_sampling(jpeg: &[u8]) -> Vec<(u8, u8)> {
+        let pos = jpeg
+            .windows(2)
+            .position(|w| w[0] == 0xFF && matches!(w[1], 0xC0..=0xC2))
+            .expect("SOF marker");
+        let n = jpeg[pos + 9] as usize;
+        (0..n)
+            .map(|k| {
+                let b = jpeg[pos + 10 + 3 * k + 1];
+                (b >> 4, b & 0x0F)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn jpeg_is_444_like_python_for_crisp_text() {
+        let jpeg = encode_frame_payload(&gradient(), UsbFrameFormat::Jpeg, 90).unwrap();
+        assert_eq!(&jpeg[..2], &[0xFF, 0xD8], "SOI");
+        assert_eq!(&jpeg[jpeg.len() - 2..], &[0xFF, 0xD9], "EOI");
+        assert_eq!(jpeg_sampling(&jpeg), vec![(1, 1), (1, 1), (1, 1)]);
+        let decoded = image::load_from_memory(&jpeg).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (480, 480));
+    }
+
+    #[test]
+    fn handshake_response_offsets_match_python() {
+        let mut resp = vec![0u8; 64];
+        resp[24] = 7;
+        resp[28] = 99; // decoy: the scaffold used to read SUB here
+        resp[36] = 3;
+        assert_eq!(parse_handshake_response(&resp), (Some(7), Some(3)));
+        assert_eq!(parse_handshake_response(&resp[..30]), (Some(7), None));
+        assert_eq!(parse_handshake_response(&[]), (None, None));
+    }
+
+    #[test]
+    fn bulk_chunks_split_at_16k() {
+        let packet = vec![0u8; CHUNK_SIZE * 2 + 10];
+        let sizes: Vec<usize> = iter_bulk_chunks(&packet, CHUNK_SIZE)
+            .map(<[u8]>::len)
+            .collect();
+        assert_eq!(sizes, vec![CHUNK_SIZE, CHUNK_SIZE, 10]);
     }
 }

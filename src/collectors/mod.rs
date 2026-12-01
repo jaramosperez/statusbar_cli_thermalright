@@ -9,7 +9,7 @@ pub mod local_insights;
 
 use serde_json::Value;
 
-use crate::models::{ActivityState, ConnectionState, ToolId, ToolStatus, truncate_text};
+use crate::models::{truncate_text, ActivityState, ConnectionState, ToolId, ToolStatus};
 
 pub trait ToolCollector: Send + Sync {
     fn name(&self) -> ToolId;
@@ -25,7 +25,9 @@ pub fn degrade_status(
     unconfigured: bool,
     source_mode: &str,
 ) -> ToolStatus {
-    let base = prev.cloned().unwrap_or_else(|| ToolStatus::default_for(tool_id));
+    let base = prev
+        .cloned()
+        .unwrap_or_else(|| ToolStatus::default_for(tool_id));
     let next_conn = if unconfigured {
         ConnectionState::Unconfigured
     } else if base.last_updated.is_some() {

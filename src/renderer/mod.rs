@@ -40,7 +40,9 @@ impl CanvasRenderer {
     ) -> RgbImage {
         let mut effective = profile.clone();
         match profile.layout {
-            LayoutMode::Terminal => render_terminal(&self.fonts, tools, telemetry, &effective, anim_tick),
+            LayoutMode::Terminal => {
+                render_terminal(&self.fonts, tools, telemetry, &effective, anim_tick)
+            }
             LayoutMode::Overview => {
                 effective.terminal_view = TerminalViewMode::Multi;
                 effective.show_pc_telemetry = false;

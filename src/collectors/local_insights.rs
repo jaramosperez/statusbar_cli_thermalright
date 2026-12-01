@@ -207,19 +207,25 @@ pub fn inspect_git_workspace(cwd: Option<&Path>, ttl_sec: u64) -> GitTuple {
         .map(|s| s.to_string())
         .or_else(|| Some(dir.to_string_lossy().to_string()));
 
-    let branch = run_quiet_cmd(Command::new("git").args(["-C", &key, "symbolic-ref", "--short", "HEAD"]))
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            run_quiet_cmd(Command::new("git").args(["-C", &key, "rev-parse", "--abbrev-ref", "HEAD"]))
+    let branch =
+        run_quiet_cmd(Command::new("git").args(["-C", &key, "symbolic-ref", "--short", "HEAD"]))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                run_quiet_cmd(Command::new("git").args([
+                    "-C",
+                    &key,
+                    "rev-parse",
+                    "--abbrev-ref",
+                    "HEAD",
+                ]))
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
-        });
+            });
 
     let modified = if branch.is_some() {
-        run_quiet_cmd(Command::new("git").args(["-C", &key, "status", "--porcelain"])).map(|out| {
-            out.lines().filter(|l| !l.trim().is_empty()).count() as u32
-        })
+        run_quiet_cmd(Command::new("git").args(["-C", &key, "status", "--porcelain"]))
+            .map(|out| out.lines().filter(|l| !l.trim().is_empty()).count() as u32)
     } else {
         None
     };
@@ -336,7 +342,12 @@ pub fn inspect_ecosystem_counts(
             let ag_dir = base.join(".gemini");
             let plugins = count_dir_entries(&ag_dir.join("config").join("plugins"));
             let skills = count_dir_entries(&base.join(".agents").join("skills"))
-                + count_dir_entries(&ag_dir.join("antigravity-cli").join("builtin").join("skills"));
+                + count_dir_entries(
+                    &ag_dir
+                        .join("antigravity-cli")
+                        .join("builtin")
+                        .join("skills"),
+                );
             let mcps = count_dir_entries(&ag_dir.join("antigravity-cli").join("mcp"));
             let hooks_json = read_json_value(&ag_dir.join("config").join("hooks.json"));
             let mut hooks_total = 0u32;
@@ -455,17 +466,32 @@ pub fn inspect_claude_latest_session(claude_dir: Option<&Path>) -> ClaudeLatestS
             continue;
         };
         if info.cwd.is_none() {
-            if let Some(s) = rec.get("cwd").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(s) = rec
+                .get("cwd")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 info.cwd = Some(s.to_string());
             }
         }
         if info.git_branch.is_none() {
-            if let Some(s) = rec.get("gitBranch").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(s) = rec
+                .get("gitBranch")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 info.git_branch = Some(s.to_string());
             }
         }
         if info.cli_version.is_none() {
-            if let Some(s) = rec.get("version").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(s) = rec
+                .get("version")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 info.cli_version = Some(s.to_string());
             }
         }
@@ -479,8 +505,14 @@ pub fn inspect_claude_latest_session(claude_dir: Option<&Path>) -> ClaudeLatestS
             if info.context_used_percent.is_none() {
                 if let Some(u) = msg.get("usage").and_then(|v| v.as_object()) {
                     let in_tok = u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                    let cc_tok = u.get("cache_creation_input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                    let cr_tok = u.get("cache_read_input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                    let cc_tok = u
+                        .get("cache_creation_input_tokens")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0);
+                    let cr_tok = u
+                        .get("cache_read_input_tokens")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0);
                     let out_tok = u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
                     let ctx_tok = in_tok + cc_tok + cr_tok;
                     if ctx_tok > 0 {
@@ -492,14 +524,18 @@ pub fn inspect_claude_latest_session(claude_dir: Option<&Path>) -> ClaudeLatestS
                         let pct = ((ctx_tok as f64 / win as f64) * 100.0).min(100.0);
                         info.context_used_percent = Some((pct * 100.0).round() / 100.0);
                         let win_txt = format_compact_tokens(Some(win)).replace(".0", "");
-                        info.context_tokens_text =
-                            Some(format!("{}/{}", format_compact_tokens(Some(ctx_tok)), win_txt));
+                        info.context_tokens_text = Some(format!(
+                            "{}/{}",
+                            format_compact_tokens(Some(ctx_tok)),
+                            win_txt
+                        ));
                         info.tokens_session = Some(ctx_tok + out_tok);
                     }
                 }
             }
         }
-        if info.cwd.is_some() && info.active_model.is_some() && info.context_used_percent.is_some() {
+        if info.cwd.is_some() && info.active_model.is_some() && info.context_used_percent.is_some()
+        {
             break;
         }
     }
@@ -514,7 +550,10 @@ pub struct ClaudeJsonlSummary {
     pub cost_month_usd: f64,
 }
 
-pub fn inspect_claude_jsonl_usage(claude_dir: Option<&Path>, now: DateTime<Utc>) -> ClaudeJsonlSummary {
+pub fn inspect_claude_jsonl_usage(
+    claude_dir: Option<&Path>,
+    now: DateTime<Utc>,
+) -> ClaudeJsonlSummary {
     let root = claude_dir
         .map(Path::to_path_buf)
         .or_else(|| dirs::home_dir().map(|h| h.join(".claude")))
@@ -662,7 +701,12 @@ fn parse_ag_transcript(path: &Path) -> Option<ParsedAgFile> {
         let turn_total = in_i + ca_i + out_i;
         parsed.session_tokens += turn_total;
         parsed.last_ctx_tokens = in_i + ca_i;
-        if let Some(m) = rec.get("model").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(m) = rec
+            .get("model")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             parsed.last_model = Some(m.to_string());
         }
         let day: String = rec
@@ -689,7 +733,11 @@ pub fn inspect_antigravity_transcript_usage(
     let mut transcript_files: Vec<(u64, PathBuf)> = Vec::new();
     if let Ok(entries) = fs::read_dir(&brain_dir) {
         for entry in entries.filter_map(|e| e.ok()) {
-            let cand = entry.path().join(".system_generated").join("logs").join("transcript.jsonl");
+            let cand = entry
+                .path()
+                .join(".system_generated")
+                .join("logs")
+                .join("transcript.jsonl");
             if let Ok(meta) = fs::metadata(&cand) {
                 let mtime = meta
                     .modified()
@@ -768,7 +816,10 @@ pub fn inspect_antigravity_last_cwd(home: Option<&Path>) -> Option<PathBuf> {
         .map(Path::to_path_buf)
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| PathBuf::from("."));
-    let hist = base.join(".gemini").join("antigravity-cli").join("history.jsonl");
+    let hist = base
+        .join(".gemini")
+        .join("antigravity-cli")
+        .join("history.jsonl");
     let mut file = File::open(&hist).ok()?;
     let size = file.metadata().ok()?.len();
     let offset = size.saturating_sub(8192);
@@ -786,8 +837,19 @@ pub fn inspect_antigravity_last_cwd(home: Option<&Path>) -> Option<PathBuf> {
         let Ok(rec) = serde_json::from_str::<Value>(t) else {
             continue;
         };
-        for key in ["cwd", "workspace", "workspacePath", "projectPath", "rootDirectory"] {
-            if let Some(val) = rec.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+        for key in [
+            "cwd",
+            "workspace",
+            "workspacePath",
+            "projectPath",
+            "rootDirectory",
+        ] {
+            if let Some(val) = rec
+                .get(key)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 let cand = PathBuf::from(val);
                 if cand.is_dir() {
                     return Some(cand);
@@ -836,7 +898,8 @@ pub fn detect_cli_version(binary: &str) -> Option<String> {
 
 fn extract_semver_token(text: &str) -> Option<String> {
     for tok in text.split_whitespace() {
-        let trimmed = tok.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '-');
+        let trimmed =
+            tok.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '-');
         let parts: Vec<&str> = trimmed.split('.').collect();
         if parts.len() >= 3
             && parts[0].chars().all(|c| c.is_ascii_digit())

@@ -3,6 +3,9 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 use serde_json::Value;
 
@@ -23,7 +26,10 @@ pub fn default_profile_path() -> PathBuf {
 
 pub fn default_state_cache_path(profile_path: Option<&Path>) -> PathBuf {
     let base = match profile_path {
-        Some(p) => p.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(".")),
+        Some(p) => p
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from(".")),
         None => default_profile_path()
             .parent()
             .map(Path::to_path_buf)
@@ -57,7 +63,9 @@ pub fn atomic_write(target: &Path, content: &str) -> std::io::Result<()> {
 }
 
 pub fn load_profile(path: Option<&Path>) -> DashboardProfile {
-    let target = path.map(Path::to_path_buf).unwrap_or_else(default_profile_path);
+    let target = path
+        .map(Path::to_path_buf)
+        .unwrap_or_else(default_profile_path);
     let Ok(raw) = fs::read_to_string(&target) else {
         return DashboardProfile::default();
     };
@@ -74,7 +82,9 @@ pub fn load_profile(path: Option<&Path>) -> DashboardProfile {
 }
 
 pub fn save_profile(profile: &DashboardProfile, path: Option<&Path>) -> std::io::Result<PathBuf> {
-    let target = path.map(Path::to_path_buf).unwrap_or_else(default_profile_path);
+    let target = path
+        .map(Path::to_path_buf)
+        .unwrap_or_else(default_profile_path);
     let json = serde_json::to_string_pretty(profile).map_err(std::io::Error::other)?;
     atomic_write(&target, &json)?;
     Ok(target)
@@ -85,7 +95,8 @@ pub fn update_profile(
     patch: &Value,
     path: Option<&Path>,
 ) -> Result<DashboardProfile, ValidationError> {
-    let mut base = serde_json::to_value(current).map_err(|e| ValidationError::Invalid(e.to_string()))?;
+    let mut base =
+        serde_json::to_value(current).map_err(|e| ValidationError::Invalid(e.to_string()))?;
     let patch_obj = patch
         .as_object()
         .ok_or_else(|| ValidationError::Invalid("Patch must be a JSON object".to_string()))?;
@@ -154,55 +165,32 @@ pub fn save_cached_tools(
     Ok(target)
 }
 
-/// Scrub Bearer tokens, CSRF header values, `sk-*` keys, and query secrets from logs/health.
-pub fn redact_secrets(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let lower = input.to_ascii_lowercase();
-    let bytes = input.as_bytes();
-    let mut i = 0;
+/// Secret patterns, kept identical to the Python `statusbar.logging_setup._REDACTIONS`
+/// (tests/python_compat.rs checks both produce the same output).
+static REDACTIONS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
+    [
+        // Authorization headers: "Bearer <token>" / "Basic <token>"
+        (r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}", "${1} ***"),
+        // key=value / key: value pairs for common secret names
+        (
+            r#"(?i)\b([a-z_-]*(?:token|secret|password|passwd|api[_-]?key|csrf|session|cookie)[a-z_-]*)(\s*[=:]\s*)("?)[^\s&"',;]{4,}"#,
+            "${1}${2}${3}***",
+        ),
+        // JWTs
+        (r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}", "***"),
+        // Vendor-prefixed keys (sk-..., sk-ant-..., ghp_..., etc.)
+        (r"\b(?:sk|pk|rk|ghp|gho|ghs|xox[abp])[-_][A-Za-z0-9_-]{12,}", "***"),
+    ]
+    .into_iter()
+    .map(|(pattern, repl)| (Regex::new(pattern).expect("valid redaction regex"), repl))
+    .collect()
+});
 
-    while i < bytes.len() {
-        let rest_low = &lower[i..];
-        if rest_low.starts_with("bearer ") {
-            out.push_str(&input[i..i + 7]);
-            out.push_str("<redacted>");
-            i += 7;
-            while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'"' && bytes[i] != b'\'' {
-                i += 1;
-            }
-            continue;
-        }
-        if let Some(prefix_len) = [
-            "x-antigravity-csrf-token:",
-            "x-codeium-csrf-token:",
-            "authorization:",
-        ]
-        .iter()
-        .find(|p| rest_low.starts_with(*p))
-        .map(|p| p.len())
-        {
-            out.push_str(&input[i..i + prefix_len]);
-            out.push_str(" <redacted>");
-            i += prefix_len;
-            while i < bytes.len() && bytes[i] != b'\n' && bytes[i] != b',' && bytes[i] != b'}' {
-                i += 1;
-            }
-            continue;
-        }
-        if rest_low.starts_with("sk-ant-") || rest_low.starts_with("sk-") {
-            out.push_str("sk-<redacted>");
-            i += 3;
-            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'-' || bytes[i] == b'_') {
-                i += 1;
-            }
-            continue;
-        }
-        if let Some(ch) = input[i..].chars().next() {
-            out.push(ch);
-            i += ch.len_utf8();
-        } else {
-            break;
-        }
+/// Mask bearer tokens, key=value secrets, JWTs and vendor API keys in free text.
+pub fn redact_secrets(input: &str) -> String {
+    let mut out = input.to_string();
+    for (re, repl) in REDACTIONS.iter() {
+        out = re.replace_all(&out, *repl).into_owned();
     }
     out
 }

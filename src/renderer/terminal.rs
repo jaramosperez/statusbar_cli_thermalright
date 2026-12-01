@@ -18,8 +18,14 @@ use crate::renderer::pixels::{
 
 const IDLE_QUOTES: [(&str, &str); 3] = [
     ("Make it work, make it right, make it fast.", "Kent Beck"),
-    ("Simplicity is prerequisite for reliability.", "Edsger Dijkstra"),
-    ("First, solve the problem. Then, write code.", "John Johnson"),
+    (
+        "Simplicity is prerequisite for reliability.",
+        "Edsger Dijkstra",
+    ),
+    (
+        "First, solve the problem. Then, write code.",
+        "John Johnson",
+    ),
 ];
 
 pub fn select_single_focus_tool(
@@ -188,9 +194,13 @@ pub fn render_terminal(
     let now = Utc::now();
     let enabled: Vec<ToolId> = profile.enabled_tools.iter().copied().take(3).collect();
     if let Some(focus_tid) = select_single_focus_tool(&enabled, tools, profile, now) {
-        render_single_hud(fonts, focus_tid, &enabled, tools, telemetry, profile, anim_tick, pal, now)
+        render_single_hud(
+            fonts, focus_tid, &enabled, tools, telemetry, profile, anim_tick, pal, now,
+        )
     } else {
-        render_multi_cli(fonts, &enabled, tools, telemetry, profile, anim_tick, pal, now)
+        render_multi_cli(
+            fonts, &enabled, tools, telemetry, profile, anim_tick, pal, now,
+        )
     }
 }
 
@@ -226,7 +236,15 @@ fn render_single_hud(
     fonts.draw_text(&mut img, pipe2_x, 8, "|", 16.0, true, pal.muted);
 
     let clk_w = fonts.measure_text(&local_clock, 16.0, true);
-    fonts.draw_text(&mut img, 468 - clk_w, 8, &local_clock, 16.0, true, pal.muted);
+    fonts.draw_text(
+        &mut img,
+        468 - clk_w,
+        8,
+        &local_clock,
+        16.0,
+        true,
+        pal.muted,
+    );
     if pipe2_x + 14 < 468 - clk_w - 8 {
         draw_hline(&mut img, pipe2_x + 12, 468 - clk_w - 8, 17, pal.divider);
     }
@@ -240,7 +258,16 @@ fn render_single_hud(
             .as_deref()
             .unwrap_or_else(|| status.connection.as_str()),
     );
-    fonts.draw_text_clipped(&mut img, 58, y_env - 1, &model_lbl, 19.0, true, pal.pink_model, 242);
+    fonts.draw_text_clipped(
+        &mut img,
+        58,
+        y_env - 1,
+        &model_lbl,
+        19.0,
+        true,
+        pal.pink_model,
+        242,
+    );
     let mw = fonts.measure_text(&model_lbl, 19.0, true).min(242);
     let env_x = 58 + mw + 8;
     let mut tail_parts: Vec<String> = Vec::new();
@@ -344,11 +371,30 @@ fn render_single_hud(
     let hr_val_col = if hr_pct.is_some() { hr_fill } else { pal.muted };
     let hr_max_w = (468 - (28 + hr_lbl_w + 8)).max(40);
     let hr_w = fonts.measure_text(&hr_txt, 18.0, true).min(hr_max_w);
-    fonts.draw_text_clipped(&mut img, 468 - hr_w, y + 1, &hr_txt, 18.0, true, hr_val_col, hr_max_w);
+    fonts.draw_text_clipped(
+        &mut img,
+        468 - hr_w,
+        y + 1,
+        &hr_txt,
+        18.0,
+        true,
+        hr_val_col,
+        hr_max_w,
+    );
     y += 23;
 
     fonts.draw_text(&mut img, 12, y - 1, "[", 18.0, true, pal.text);
-    draw_pixel_bar(&mut img, 26, y + 1, 428, 16, hr_pct, is_thinking, anim_tick, pal);
+    draw_pixel_bar(
+        &mut img,
+        26,
+        y + 1,
+        428,
+        16,
+        hr_pct,
+        is_thinking,
+        anim_tick,
+        pal,
+    );
     fonts.draw_text(&mut img, 457, y - 1, "]", 18.0, true, pal.text);
     y += 24;
 
@@ -364,11 +410,30 @@ fn render_single_hud(
     let wk_val_col = if wk_pct.is_some() { wk_fill } else { pal.muted };
     let wk_max_w = (468 - (28 + wk_lbl_w + 8)).max(40);
     let wk_w = fonts.measure_text(&wk_txt, 18.0, true).min(wk_max_w);
-    fonts.draw_text_clipped(&mut img, 468 - wk_w, y + 1, &wk_txt, 18.0, true, wk_val_col, wk_max_w);
+    fonts.draw_text_clipped(
+        &mut img,
+        468 - wk_w,
+        y + 1,
+        &wk_txt,
+        18.0,
+        true,
+        wk_val_col,
+        wk_max_w,
+    );
     y += 23;
 
     fonts.draw_text(&mut img, 12, y - 1, "[", 18.0, true, pal.text);
-    draw_pixel_bar(&mut img, 26, y + 1, 428, 16, wk_pct, is_thinking, anim_tick, pal);
+    draw_pixel_bar(
+        &mut img,
+        26,
+        y + 1,
+        428,
+        16,
+        wk_pct,
+        is_thinking,
+        anim_tick,
+        pal,
+    );
     fonts.draw_text(&mut img, 457, y - 1, "]", 18.0, true, pal.text);
     y += 24;
 
@@ -391,17 +456,48 @@ fn render_single_hud(
             .current_action
             .as_deref()
             .unwrap_or("Streaming response");
-        fonts.draw_text_clipped(&mut img, 38, y + 29, act_detail, 18.0, false, pal.secondary, 468 - 38);
+        fonts.draw_text_clipped(
+            &mut img,
+            38,
+            y + 29,
+            act_detail,
+            18.0,
+            false,
+            pal.secondary,
+            468 - 38,
+        );
     } else if profile.show_terminal_quote {
         let q_idx = ((now.timestamp().max(0) / 300) as usize) % IDLE_QUOTES.len();
         let (q_text, q_author) = IDLE_QUOTES[q_idx];
         fill_rect(&mut img, 14, y + 6, 22, y + 14, pal.bar_amber);
-        fonts.draw_text_clipped(&mut img, 30, y + 1, &format!("\"{q_text}\""), 18.0, false, pal.bar_green, 468 - 30);
-        fonts.draw_text_clipped(&mut img, 30, y + 29, &format!("-- {q_author}"), 16.0, false, pal.gold_label, 468 - 30);
+        fonts.draw_text_clipped(
+            &mut img,
+            30,
+            y + 1,
+            &format!("\"{q_text}\""),
+            18.0,
+            false,
+            pal.bar_green,
+            468 - 30,
+        );
+        fonts.draw_text_clipped(
+            &mut img,
+            30,
+            y + 29,
+            &format!("-- {q_author}"),
+            16.0,
+            false,
+            pal.gold_label,
+            468 - 30,
+        );
     } else {
         let is_online = status.connection == ConnectionState::Online;
         let has_cached = hr_pct.is_some() || wk_pct.is_some();
-        let dot_col = if is_online { pal.dot_online } else { pal.dot_stale };
+        let dot_col = if is_online {
+            pal.dot_online
+        } else {
+            pal.dot_stale
+        };
         fill_rect(&mut img, 14, y + 6, 22, y + 14, dot_col);
         let state_hdr = if is_online {
             "Ready (idle)".to_string()
@@ -423,7 +519,16 @@ fn render_single_hud(
         } else {
             "Listening on local hooks / RPC".to_string()
         };
-        fonts.draw_text_clipped(&mut img, 38, y + 29, &sub_idle, 18.0, false, pal.secondary, 468 - 38);
+        fonts.draw_text_clipped(
+            &mut img,
+            38,
+            y + 29,
+            &sub_idle,
+            18.0,
+            false,
+            pal.secondary,
+            468 - 38,
+        );
     }
     y += 56;
 
@@ -441,9 +546,13 @@ fn render_single_hud(
             }
         }
     }
-    let has_tokens = [details.tokens_session, details.tokens_today, details.tokens_month]
-        .iter()
-        .any(|v| v.unwrap_or(0) > 0);
+    let has_tokens = [
+        details.tokens_session,
+        details.tokens_today,
+        details.tokens_month,
+    ]
+    .iter()
+    .any(|v| v.unwrap_or(0) > 0);
     let has_usd = [
         details.cost_session_usd,
         details.cost_today_usd,
@@ -483,7 +592,16 @@ fn render_single_hud(
             if details.tokens_month.unwrap_or(0) > 0 {
                 tp.push(format!("{}/m", format_compact_tokens(details.tokens_month)));
             }
-            fonts.draw_text_clipped(&mut img, 60, y, &tp.join(" · "), 18.0, false, pal.text, 468 - 60);
+            fonts.draw_text_clipped(
+                &mut img,
+                60,
+                y,
+                &tp.join(" · "),
+                18.0,
+                false,
+                pal.text,
+                468 - 60,
+            );
             y += 26;
         }
 
@@ -499,7 +617,16 @@ fn render_single_hud(
             if let Some(v) = details.cost_month_usd {
                 cp.push(format!("${v:.2}/m"));
             }
-            fonts.draw_text_clipped(&mut img, 60, y, &cp.join(" · "), 18.0, true, pal.gold_label, 468 - 60);
+            fonts.draw_text_clipped(
+                &mut img,
+                60,
+                y,
+                &cp.join(" · "),
+                18.0,
+                true,
+                pal.gold_label,
+                468 - 60,
+            );
         }
     }
 
@@ -536,10 +663,23 @@ fn render_single_hud(
     } else {
         peer_parts.join(" | ")
     };
-    fonts.draw_text_clipped(&mut img, 47, 395, &peer_txt, 18.0, false, pal.secondary, 468 - 47);
+    fonts.draw_text_clipped(
+        &mut img,
+        47,
+        395,
+        &peer_txt,
+        18.0,
+        false,
+        pal.secondary,
+        468 - 47,
+    );
 
     draw_hline(&mut img, 12, 468, 426, pal.divider);
-    let fps = if is_thinking { profile.active_fps } else { profile.idle_fps };
+    let fps = if is_thinking {
+        profile.active_fps
+    } else {
+        profile.idle_fps
+    };
     let mode_desc = match profile.output_mode {
         crate::models::OutputMode::DirectHardware => "usb",
         crate::models::OutputMode::TrccCoexist => "trcc",
@@ -550,8 +690,12 @@ fn render_single_hud(
     let lb_w = fonts.measure_text(&left_bot, 18.0, true);
 
     let right_bot = if profile.show_pc_telemetry {
-        let cpu = telemetry.cpu_percent.map_or_else(|| "--".into(), |v| format!("{v:.0}%"));
-        let ram = telemetry.ram_percent.map_or_else(|| "--".into(), |v| format!("{v:.0}%"));
+        let cpu = telemetry
+            .cpu_percent
+            .map_or_else(|| "--".into(), |v| format!("{v:.0}%"));
+        let ram = telemetry
+            .ram_percent
+            .map_or_else(|| "--".into(), |v| format!("{v:.0}%"));
         if let Some(temp) = telemetry.cpu_temp_c {
             format!("CPU {cpu} {temp:.0}°C · RAM {ram}")
         } else {
@@ -629,7 +773,16 @@ fn render_multi_cli(
             .unwrap_or_else(|| status.connection.as_str());
         let model_text = format!("({})", to_single_line(model_str));
         let mx = 46 + bw + 7;
-        fonts.draw_text_clipped(&mut img, mx, y0 + 2, &model_text, 17.0, false, pal.secondary, (468 - mx).max(20));
+        fonts.draw_text_clipped(
+            &mut img,
+            mx,
+            y0 + 2,
+            &model_text,
+            17.0,
+            false,
+            pal.secondary,
+            (468 - mx).max(20),
+        );
 
         draw_vline(&mut img, 17, y0 + 25, y0 + 39, pal.muted);
         draw_hline(&mut img, 17, 30, y0 + 39, pal.muted);
@@ -640,7 +793,11 @@ fn render_multi_cli(
             let think_txt = format!("Deliberating{dots}");
             fonts.draw_text(&mut img, 52, y0 + 27, &think_txt, 17.0, true, pal.coral);
             let tw = fonts.measure_text(&think_txt, 17.0, true);
-            let act_hint = status.details.current_action.as_deref().unwrap_or("(active)");
+            let act_hint = status
+                .details
+                .current_action
+                .as_deref()
+                .unwrap_or("(active)");
             fonts.draw_text_clipped(
                 &mut img,
                 52 + tw + 8,
@@ -658,7 +815,11 @@ fn render_multi_cli(
                 .and_then(|q| q.used_percent)
                 .is_some();
             let mut parts = Vec::new();
-            if matches!(status.connection, ConnectionState::Offline | ConnectionState::Unconfigured) && !has_cached {
+            if matches!(
+                status.connection,
+                ConnectionState::Offline | ConnectionState::Unconfigured
+            ) && !has_cached
+            {
                 parts.push(
                     status
                         .error_message
@@ -669,7 +830,9 @@ fn render_multi_cli(
                 let state_lbl = match status.connection {
                     ConnectionState::Online => "Ready",
                     ConnectionState::Stale => "Cached",
-                    ConnectionState::Offline | ConnectionState::Unconfigured => status.connection.as_str(),
+                    ConnectionState::Offline | ConnectionState::Unconfigured => {
+                        status.connection.as_str()
+                    }
                 };
                 parts.push(state_lbl.to_string());
                 if profile.show_reset_timers {
@@ -677,19 +840,32 @@ fn render_multi_cli(
                         parts.push(format!("Reset {}", format_countdown(resets, now)));
                     }
                 }
-                if let Some(det) = status.primary_quota.as_ref().and_then(|q| q.detail_text.as_deref()) {
+                if let Some(det) = status
+                    .primary_quota
+                    .as_ref()
+                    .and_then(|q| q.detail_text.as_deref())
+                {
                     parts.push(det.to_string());
                 }
             }
-            fonts.draw_text_clipped(&mut img, 35, y0 + 28, &to_single_line(&parts.join(" · ")), 16.0, true, pal.secondary, 468 - 35);
+            fonts.draw_text_clipped(
+                &mut img,
+                35,
+                y0 + 28,
+                &to_single_line(&parts.join(" · ")),
+                16.0,
+                true,
+                pal.secondary,
+                468 - 35,
+            );
         }
 
         let primary = status.primary_quota.as_ref();
         let secondary = status.secondary_quota.as_ref();
 
         // Bar 1: Hourly / rolling pool
-        let mut hr_lbl = to_single_line(primary.map(|q| q.label.as_str()).unwrap_or("5H"))
-            .to_ascii_uppercase();
+        let mut hr_lbl =
+            to_single_line(primary.map(|q| q.label.as_str()).unwrap_or("5H")).to_ascii_uppercase();
         hr_lbl = hr_lbl.chars().take(4).collect();
         if matches!(hr_lbl.as_str(), "GEM" | "CLD" | "GPT" | "POOL") {
             hr_lbl = "5H".to_string();
@@ -701,8 +877,26 @@ fn render_multi_cli(
         let bar_x = 95;
         let bar_w = 156;
         let hr_val = primary.and_then(|q| q.used_percent);
-        let (hr_col, _) = draw_pixel_bar(&mut img, bar_x, y0 + 53, bar_w, 14, hr_val, is_thinking, anim_tick, pal);
-        fonts.draw_text(&mut img, bar_x + bar_w + 2, y0 + 50, "]", 17.0, true, pal.text);
+        let (hr_col, _) = draw_pixel_bar(
+            &mut img,
+            bar_x,
+            y0 + 53,
+            bar_w,
+            14,
+            hr_val,
+            is_thinking,
+            anim_tick,
+            pal,
+        );
+        fonts.draw_text(
+            &mut img,
+            bar_x + bar_w + 2,
+            y0 + 50,
+            "]",
+            17.0,
+            true,
+            pal.text,
+        );
 
         let hr_str = hr_val.map_or_else(|| "--%".into(), |v| format!("{v:.0}%"));
         let hr_px = bar_x + bar_w + 14;
@@ -731,7 +925,16 @@ fn render_multi_cli(
         };
         if let Some(ex) = hr_extra {
             let ex_x = hr_px + hr_pw + 6;
-            fonts.draw_text_clipped(&mut img, ex_x, y0 + 52, &format!("| {ex}"), 15.0, true, pal.secondary, (468 - ex_x).max(10));
+            fonts.draw_text_clipped(
+                &mut img,
+                ex_x,
+                y0 + 52,
+                &format!("| {ex}"),
+                15.0,
+                true,
+                pal.secondary,
+                (468 - ex_x).max(10),
+            );
         }
 
         // Bar 2: Weekly / 7d (or Credits) — omit empty WK bar without weekly pool
@@ -752,8 +955,26 @@ fn render_multi_cli(
             fonts.draw_text(&mut img, 83, y0 + 76, "[", 17.0, true, pal.text);
 
             let wk_val = secondary.and_then(|q| q.used_percent);
-            let (wk_col, _) = draw_pixel_bar(&mut img, bar_x, y0 + 79, bar_w, 14, wk_val, is_thinking, anim_tick, pal);
-            fonts.draw_text(&mut img, bar_x + bar_w + 2, y0 + 76, "]", 17.0, true, pal.text);
+            let (wk_col, _) = draw_pixel_bar(
+                &mut img,
+                bar_x,
+                y0 + 79,
+                bar_w,
+                14,
+                wk_val,
+                is_thinking,
+                anim_tick,
+                pal,
+            );
+            fonts.draw_text(
+                &mut img,
+                bar_x + bar_w + 2,
+                y0 + 76,
+                "]",
+                17.0,
+                true,
+                pal.text,
+            );
 
             let wk_str = wk_val.map_or_else(|| "--%".into(), |v| format!("{v:.0}%"));
             let wk_px = bar_x + bar_w + 14;
@@ -778,7 +999,16 @@ fn render_multi_cli(
             });
             if let Some(wx) = wk_extra {
                 let wx_x = wk_px + wk_pw + 6;
-                fonts.draw_text_clipped(&mut img, wx_x, y0 + 78, &format!("| {wx}"), 15.0, true, pal.secondary, (468 - wx_x).max(10));
+                fonts.draw_text_clipped(
+                    &mut img,
+                    wx_x,
+                    y0 + 78,
+                    &format!("| {wx}"),
+                    15.0,
+                    true,
+                    pal.secondary,
+                    (468 - wx_x).max(10),
+                );
             }
         } else {
             let mut meta = Vec::new();
@@ -791,7 +1021,16 @@ fn render_multi_cli(
                 }
             }
             meta.push("monthly plan".to_string());
-            fonts.draw_text_clipped(&mut img, 32, y0 + 78, &meta.join(" · "), 15.0, false, pal.muted, 468 - 32);
+            fonts.draw_text_clipped(
+                &mut img,
+                32,
+                y0 + 78,
+                &meta.join(" · "),
+                15.0,
+                false,
+                pal.muted,
+                468 - 32,
+            );
         }
     }
 
@@ -811,8 +1050,12 @@ fn render_multi_cli(
     }
 
     let prompt_info = if profile.show_pc_telemetry {
-        let cpu = telemetry.cpu_percent.map_or_else(|| "--".into(), |v| format!("{v:.0}%"));
-        let ram = telemetry.ram_percent.map_or_else(|| "--".into(), |v| format!("{v:.0}%"));
+        let cpu = telemetry
+            .cpu_percent
+            .map_or_else(|| "--".into(), |v| format!("{v:.0}%"));
+        let ram = telemetry
+            .ram_percent
+            .map_or_else(|| "--".into(), |v| format!("{v:.0}%"));
         let mut t_parts = vec![
             telemetry
                 .cpu_temp_c
@@ -826,10 +1069,23 @@ fn render_multi_cli(
     } else {
         "statusline ready".to_string()
     };
-    fonts.draw_text_clipped(&mut img, 51, 391, &prompt_info, 17.0, false, pal.secondary, 468 - 51);
+    fonts.draw_text_clipped(
+        &mut img,
+        51,
+        391,
+        &prompt_info,
+        17.0,
+        false,
+        pal.secondary,
+        468 - 51,
+    );
 
     draw_hline(&mut img, 12, 468, 422, pal.divider);
-    let fps = if any_thinking { profile.active_fps } else { profile.idle_fps };
+    let fps = if any_thinking {
+        profile.active_fps
+    } else {
+        profile.idle_fps
+    };
     let mode_desc = match profile.output_mode {
         crate::models::OutputMode::DirectHardware => "direct usb",
         crate::models::OutputMode::TrccCoexist => "trcc view",
@@ -838,7 +1094,16 @@ fn render_multi_cli(
     let left_bot = format!("{mode_desc} · {fps} fps");
     fonts.draw_text(&mut img, 38, 432, &left_bot, 18.0, true, pal.purple);
     let lb_w = fonts.measure_text(&left_bot, 18.0, true);
-    fonts.draw_text_clipped(&mut img, 38 + lb_w + 8, 434, "(pixel cli)", 16.0, true, pal.muted, (468 - (38 + lb_w + 8)).max(10));
+    fonts.draw_text_clipped(
+        &mut img,
+        38 + lb_w + 8,
+        434,
+        "(pixel cli)",
+        16.0,
+        true,
+        pal.muted,
+        (468 - (38 + lb_w + 8)).max(10),
+    );
 
     img
 }

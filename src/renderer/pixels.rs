@@ -175,7 +175,14 @@ pub fn draw_pixel_diamond(img: &mut RgbImage, cx: i32, cy: i32, color: Color) {
     }
 }
 
-pub fn draw_pixel_sprite(img: &mut RgbImage, x: i32, y: i32, tid: ToolId, color: Color, scale: i32) {
+pub fn draw_pixel_sprite(
+    img: &mut RgbImage,
+    x: i32,
+    y: i32,
+    tid: ToolId,
+    color: Color,
+    scale: i32,
+) {
     let sprite = match tid {
         ToolId::ClaudeCode => &SPRITE_CLAUDE,
         ToolId::Cursor => &SPRITE_CURSOR,
