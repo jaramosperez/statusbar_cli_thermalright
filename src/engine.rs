@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -35,6 +35,7 @@ use crate::models::{
     HealthResponse, OutputMode, SimulationState, StateSnapshot, SystemTelemetry, ToolId,
     ToolStatus, TransportHealth, ValidationError,
 };
+use crate::preview_window::PreviewWindow;
 use crate::renderer::CanvasRenderer;
 use crate::usb::{FrameTransport, ThermalrightUsbTransport};
 
@@ -137,6 +138,7 @@ struct Inner {
     cond: Condvar,
     event_tx: Mutex<BTreeMap<ToolId, Sender<Value>>>,
     threads: Mutex<Vec<JoinHandle<()>>>,
+    preview: Mutex<Option<PreviewWindow>>,
 }
 
 /// Cheaply clonable handle shared by the HTTP server and background threads.
@@ -240,6 +242,7 @@ impl Engine {
             cond: Condvar::new(),
             event_tx: Mutex::new(BTreeMap::new()),
             threads: Mutex::new(Vec::new()),
+            preview: Mutex::new(None),
         };
         let engine = Self {
             inner: Arc::new(inner),
@@ -258,9 +261,7 @@ impl Engine {
             return;
         }
         lock(&self.inner.signals).stop = false;
-        if lock(&self.inner.state).profile.show_preview_window {
-            log::warn!("show_preview_window is not supported by the Rust build yet; use /canvas");
-        }
+        self.sync_preview_window();
         let spawn = |name: String, f: Box<dyn FnOnce() + Send>| {
             std::thread::Builder::new()
                 .name(name)
@@ -327,6 +328,28 @@ impl Engine {
             usb.close();
         }
         self.save_state_cache(&mut lock(&self.inner.state), true);
+        if let Some(win) = lock(&self.inner.preview).take() {
+            win.stop();
+        }
+    }
+
+    /// Open or close the desktop preview to match `profile.show_preview_window`.
+    fn sync_preview_window(&self) {
+        let want = lock(&self.inner.state).profile.show_preview_window;
+        let mut preview = lock(&self.inner.preview);
+        let running = preview.as_ref().is_some_and(PreviewWindow::is_running);
+        if want && !running {
+            // Weak: the window must not keep the engine alive.
+            let weak: Weak<Inner> = Arc::downgrade(&self.inner);
+            *preview = Some(PreviewWindow::start(Box::new(move || {
+                weak.upgrade()
+                    .map(|inner| lock(&inner.state).latest_image.clone())
+            })));
+        } else if !want {
+            if let Some(win) = preview.take() {
+                win.stop();
+            }
+        }
     }
 
     fn stopped(&self) -> bool {
@@ -416,6 +439,7 @@ impl Engine {
                 rs.last_usb_push = None;
             }
         }
+        self.sync_preview_window();
         self.wake();
         self.render_once(false);
         Ok(updated)

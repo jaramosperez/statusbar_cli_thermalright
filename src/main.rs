@@ -43,7 +43,7 @@ struct Cli {
     #[arg(long, value_parser = clap::value_parser!(u16).range(1024..=65535))]
     port: Option<u16>,
 
-    /// Open the desktop preview window (not supported by the Rust build yet)
+    /// Open the borderless 480x480 desktop preview window
     #[arg(long)]
     preview_window: bool,
 
