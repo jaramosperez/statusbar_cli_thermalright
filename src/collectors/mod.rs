@@ -1,6 +1,8 @@
 //! Collector trait, shared degradation helpers, and concrete collector modules.
 
-// TODO(phase2): pub mod antigravity;
+pub mod antigravity;
+pub mod antigravity_ls;
+pub mod antigravity_quota;
 pub mod claude;
 pub mod cursor;
 pub mod local_insights;

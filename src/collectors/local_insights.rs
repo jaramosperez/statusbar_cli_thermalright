@@ -214,14 +214,41 @@ fn count_dir_entries(path: &Path) -> u32 {
         .count() as u32
 }
 
-fn run_quiet_cmd(cmd: &mut Command) -> Option<String> {
+/// Run a hidden command and return (stdout, stderr) when it exits successfully within
+/// `timeout`; a command still running at the deadline is killed.
+fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Option<(String, String)> {
+    use std::process::Stdio;
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    let out = cmd.output().ok()?;
-    if !out.status.success() {
-        return None;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
     }
-    Some(String::from_utf8_lossy(&out.stdout).to_string())
+    let out = child.wait_with_output().ok()?;
+    out.status.success().then(|| {
+        (
+            String::from_utf8_lossy(&out.stdout).to_string(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        )
+    })
+}
+
+fn run_quiet_cmd(cmd: &mut Command) -> Option<String> {
+    run_with_timeout(cmd, Duration::from_millis(600)).map(|(out, _)| out)
 }
 
 pub fn inspect_git_workspace(cwd: Option<&Path>, ttl_sec: u64) -> GitTuple {
@@ -787,62 +814,87 @@ fn infer_ag_ctx_limit(model_name: Option<&str>) -> u64 {
     }
 }
 
+#[derive(Debug, Clone, Default)]
 struct ParsedAgFile {
-    session_tokens: u64,
-    last_ctx_tokens: u64,
+    session_tokens: i64,
+    last_ctx_tokens: i64,
     last_model: Option<String>,
-    daily: HashMap<String, u64>,
+    daily: HashMap<String, i64>,
 }
 
+type AgFileCache = HashMap<PathBuf, (SystemTime, u64, ParsedAgFile)>;
+static AG_FILE_CACHE: OnceLock<Mutex<AgFileCache>> = OnceLock::new();
+type AgSummaryCache = HashMap<String, (Instant, (u64, u64))>;
+static AG_SUMMARY_CACHE: OnceLock<Mutex<AgSummaryCache>> = OnceLock::new();
+const AG_SUMMARY_TTL: Duration = Duration::from_secs(15);
+
+/// Python `_parse_ag_transcript_file`: PLANNER_RESPONSE token usage of one transcript.
 fn parse_ag_transcript(path: &Path) -> Option<ParsedAgFile> {
     let file = File::open(path).ok()?;
-    let reader = BufReader::new(file);
-    let mut parsed = ParsedAgFile {
-        session_tokens: 0,
-        last_ctx_tokens: 0,
-        last_model: None,
-        daily: HashMap::new(),
-    };
-    for line in reader.lines().map_while(Result::ok) {
+    let mut parsed = ParsedAgFile::default();
+    for raw in BufReader::new(file).split(b'\n').map_while(Result::ok) {
+        let line = String::from_utf8_lossy(&raw);
         if !line.contains("\"PLANNER_RESPONSE\"") {
             continue;
         }
         let Ok(rec) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        if rec.get("type").and_then(|v| v.as_str()) != Some("PLANNER_RESPONSE") {
+        if rec.get("type").and_then(Value::as_str) != Some("PLANNER_RESPONSE") {
             continue;
         }
-        let in_v = rec.get("input_tokens").and_then(|v| v.as_u64());
-        let ca_v = rec.get("cache_read_tokens").and_then(|v| v.as_u64());
-        let out_v = rec.get("output_tokens").and_then(|v| v.as_u64());
+        let field = |k: &str| rec.get(k).filter(|v| !v.is_null());
+        let (in_v, ca_v, out_v) = (
+            field("input_tokens"),
+            field("cache_read_tokens"),
+            field("output_tokens"),
+        );
         if in_v.is_none() && ca_v.is_none() && out_v.is_none() {
             continue;
         }
-        let in_i = in_v.unwrap_or(0);
-        let ca_i = ca_v.unwrap_or(0);
-        let out_i = out_v.unwrap_or(0);
+        // Python int(x or 0)
+        let int = |v: Option<&Value>| v.filter(|v| is_truthy(v)).and_then(json_int).unwrap_or(0);
+        let (in_i, ca_i, out_i) = (int(in_v), int(ca_v), int(out_v));
         let turn_total = in_i + ca_i + out_i;
         parsed.session_tokens += turn_total;
         parsed.last_ctx_tokens = in_i + ca_i;
         if let Some(m) = rec
             .get("model")
-            .and_then(|v| v.as_str())
+            .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
             parsed.last_model = Some(m.to_string());
         }
-        let day: String = rec
-            .get("created_at")
-            .and_then(|v| v.as_str())
-            .map(|s| s.chars().take(10).collect())
-            .unwrap_or_else(|| "unknown".to_string());
+        let day = match rec.get("created_at").and_then(Value::as_str) {
+            Some(ts) if ts.chars().count() >= 10 => ts.chars().take(10).collect(),
+            _ => "unknown".to_string(),
+        };
         *parsed.daily.entry(day).or_insert(0) += turn_total;
     }
     Some(parsed)
 }
 
+/// Parse with a per-file cache keyed by (mtime, size), like Python.
+fn read_ag_transcript_cached(path: &Path) -> Option<ParsedAgFile> {
+    let meta = fs::metadata(path).ok()?;
+    let (mtime, size) = (meta.modified().unwrap_or(UNIX_EPOCH), meta.len());
+    let cache = AG_FILE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some((m, s, p)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
+        if *m == mtime && *s == size {
+            return Some(p.clone());
+        }
+    }
+    let parsed = parse_ag_transcript(path)?;
+    cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(path.to_path_buf(), (mtime, size, parsed.clone()));
+    Some(parsed)
+}
+
+/// Live context %, session tokens and today/month totals from AGY transcripts under
+/// `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`.
 pub fn inspect_antigravity_transcript_usage(
     home: Option<&Path>,
     active_transcript: Option<&Path>,
@@ -854,22 +906,19 @@ pub fn inspect_antigravity_transcript_usage(
         .unwrap_or_else(|| PathBuf::from("."));
     let brain_dir = base.join(".gemini").join("antigravity-cli").join("brain");
 
-    let mut transcript_files: Vec<(u64, PathBuf)> = Vec::new();
+    let mut transcript_files: Vec<(SystemTime, PathBuf)> = Vec::new();
     if let Ok(entries) = fs::read_dir(&brain_dir) {
         for entry in entries.filter_map(|e| e.ok()) {
+            if !entry.path().is_dir() {
+                continue;
+            }
             let cand = entry
                 .path()
                 .join(".system_generated")
                 .join("logs")
                 .join("transcript.jsonl");
             if let Ok(meta) = fs::metadata(&cand) {
-                let mtime = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                transcript_files.push((mtime, cand));
+                transcript_files.push((meta.modified().unwrap_or(UNIX_EPOCH), cand));
             }
         }
     }
@@ -881,57 +930,65 @@ pub fn inspect_antigravity_transcript_usage(
         .or_else(|| transcript_files.first().map(|(_, p)| p.clone()));
 
     let mut summary = AgTranscriptSummary::default();
-    if let Some(path) = chosen_active {
-        if let Some(parsed) = parse_ag_transcript(&path) {
-            if parsed.session_tokens > 0 {
-                summary.tokens_session = Some(parsed.session_tokens);
-            }
-            if parsed.last_ctx_tokens > 0 {
-                let limit = infer_ag_ctx_limit(parsed.last_model.as_deref());
-                let pct = ((parsed.last_ctx_tokens as f64 / limit as f64) * 100.0).min(100.0);
-                summary.context_used_percent = Some((pct * 100.0).round() / 100.0);
-                let lim_txt = format_compact_tokens(Some(limit)).replace(".0", "");
-                summary.context_tokens_text = Some(format!(
-                    "{}/{}",
-                    format_compact_tokens(Some(parsed.last_ctx_tokens)),
-                    lim_txt
-                ));
-            }
-            if let Some(m) = parsed.last_model.as_deref() {
-                summary.active_model = humanize_ag_model(m);
-            }
+    if let Some(parsed) = chosen_active.as_deref().and_then(read_ag_transcript_cached) {
+        if parsed.session_tokens > 0 {
+            summary.tokens_session = Some(parsed.session_tokens as u64);
         }
+        if parsed.last_ctx_tokens > 0 {
+            let limit = infer_ag_ctx_limit(parsed.last_model.as_deref());
+            let pct = (parsed.last_ctx_tokens as f64 / limit as f64 * 100.0).min(100.0);
+            summary.context_used_percent = Some(round2(pct));
+            let lim_txt = format_compact_tokens(Some(limit)).replace(".0", "");
+            summary.context_tokens_text = Some(format!(
+                "{}/{}",
+                format_compact_tokens(Some(parsed.last_ctx_tokens as u64)),
+                lim_txt
+            ));
+        }
+        summary.active_model = parsed.last_model.as_deref().and_then(humanize_ag_model);
     }
 
     if !transcript_files.is_empty() {
         let today_prefix = now.format("%Y-%m-%d").to_string();
         let month_prefix = now.format("%Y-%m").to_string();
-        let month_start = Utc
-            .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
-            .single()
-            .map(|dt| dt.timestamp() as u64)
-            .unwrap_or(0);
-        let mut today_tok = 0u64;
-        let mut month_tok = 0u64;
-        for (mtime, path) in transcript_files {
-            if mtime < month_start {
-                continue;
-            }
-            if let Some(parsed) = parse_ag_transcript(&path) {
-                for (day, tok) in parsed.daily {
-                    if day == today_prefix {
-                        today_tok += tok;
-                    }
-                    if day.starts_with(&month_prefix) {
-                        month_tok += tok;
+        let key = format!("{}|{today_prefix}", brain_dir.display());
+        let sums = AG_SUMMARY_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        let cached = sums
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+            .filter(|(ts, _)| ts.elapsed() < AG_SUMMARY_TTL)
+            .map(|(_, v)| *v);
+        let (today, month) = cached.unwrap_or_else(|| {
+            let month_start = Utc
+                .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
+                .single()
+                .map_or(UNIX_EPOCH, SystemTime::from);
+            let (mut today, mut month) = (0i64, 0i64);
+            for (mtime, path) in &transcript_files {
+                if *mtime < month_start {
+                    continue;
+                }
+                if let Some(parsed) = read_ag_transcript_cached(path) {
+                    for (day, tok) in &parsed.daily {
+                        if *day == today_prefix {
+                            today += tok;
+                        }
+                        if day.starts_with(&month_prefix) {
+                            month += tok;
+                        }
                     }
                 }
             }
-        }
-        summary.tokens_today = Some(today_tok);
-        summary.tokens_month = Some(month_tok);
+            let v = (today.max(0) as u64, month.max(0) as u64);
+            sums.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(key, (Instant::now(), v));
+            v
+        });
+        summary.tokens_today = Some(today);
+        summary.tokens_month = Some(month);
     }
-
     summary
 }
 
@@ -986,51 +1043,39 @@ pub fn inspect_antigravity_last_cwd(home: Option<&Path>) -> Option<PathBuf> {
 
 pub fn detect_cli_version(binary: &str) -> Option<String> {
     let cache = VERSION_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(guard) = cache.lock() {
-        if let Some(cached) = guard.get(binary) {
-            return cached.clone();
-        }
+    if let Some(cached) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(binary) {
+        return cached.clone();
     }
 
+    // `cmd /c` resolves npm-style `claude.cmd` / `agy.cmd` shims as well as .exe files.
     #[cfg(windows)]
-    let out = {
-        let mut cmd = Command::new("cmd");
-        cmd.args(["/c", binary, "--version"]);
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        cmd.output().ok()
+    let mut cmd = {
+        let mut c = Command::new("cmd");
+        c.args(["/c", binary, "--version"]);
+        c
     };
     #[cfg(not(windows))]
-    let out = Command::new(binary).arg("--version").output().ok();
-
-    let version = out.and_then(|o| {
-        if !o.status.success() {
-            return None;
-        }
-        let combined = format!(
-            "{} {}",
-            String::from_utf8_lossy(&o.stdout),
-            String::from_utf8_lossy(&o.stderr)
-        );
-        extract_semver_token(&combined)
+    let mut cmd = {
+        let mut c = Command::new(binary);
+        c.arg("--version");
+        c
+    };
+    let version = run_with_timeout(&mut cmd, Duration::from_millis(800)).and_then(|(out, err)| {
+        // Python: re.search(..., proc.stdout or proc.stderr)
+        extract_semver_token(if out.is_empty() { &err } else { &out })
     });
 
-    if let Ok(mut guard) = cache.lock() {
-        guard.insert(binary.to_string(), version.clone());
-    }
+    cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(binary.to_string(), version.clone());
     version
 }
 
-fn extract_semver_token(text: &str) -> Option<String> {
-    for tok in text.split_whitespace() {
-        let trimmed =
-            tok.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '-');
-        let parts: Vec<&str> = trimmed.split('.').collect();
-        if parts.len() >= 3
-            && parts[0].chars().all(|c| c.is_ascii_digit())
-            && parts[1].chars().all(|c| c.is_ascii_digit())
-        {
-            return Some(trimmed.to_string());
-        }
-    }
-    None
+/// First `\d+.\d+.\d+` run plus any non-space suffix (Python `detect_cli_version`).
+pub fn extract_semver_token(text: &str) -> Option<String> {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"\d+\.\d+\.\d+\S*").expect("valid regex"))
+        .find(text)
+        .map(|m| m.as_str().to_string())
 }
