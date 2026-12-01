@@ -102,6 +102,54 @@ def build_homes() -> dict[str, float]:
         ],
     )
 
+    # No costUSD (current Claude Code): cost is estimated from list prices, and the
+    # per-content-block duplicates of one message are counted once.
+    opus_msg = {
+        "id": "msg_1",
+        "model": "claude-opus-5-5",
+        "usage": {
+            "input_tokens": 1200,
+            "cache_creation_input_tokens": 30000,
+            "cache_read_input_tokens": 400000,
+            "output_tokens": 2500,
+            "cache_creation": {
+                "ephemeral_5m_input_tokens": 10000,
+                "ephemeral_1h_input_tokens": 20000,
+            },
+        },
+    }
+    _jsonl(
+        f"{full}/.claude/projects/proj-c/session3.jsonl",
+        [
+            {"timestamp": "2026-11-30T10:00:00Z", "requestId": "req_1", "message": opus_msg},
+            {"timestamp": "2026-11-30T10:00:01Z", "requestId": "req_1", "message": opus_msg},
+            {
+                "timestamp": "2026-11-30T10:05:00Z",
+                "requestId": "req_2",
+                "message": {
+                    "id": "msg_2",
+                    "model": "claude-haiku-5-5",
+                    "usage": {"input_tokens": 150000, "output_tokens": 800},
+                },
+            },
+            {
+                "timestamp": "2026-11-30T10:06:00Z",
+                "message": {
+                    "id": "msg_3",
+                    "model": "<synthetic>",
+                    "usage": {"input_tokens": 5, "output_tokens": 5},
+                },
+            },
+            {
+                "timestamp": "2026-11-12T10:00:00Z",
+                "message": {
+                    "model": "claude-sonnet-5-5",
+                    "usage": {"input_tokens": 2000, "cache_creation_input_tokens": 4000},
+                },
+            },
+        ],
+    )
+
     stats = "home_stats"
     _write(f"{stats}/.claude/settings.json", {})
     _write(f"{stats}/.claude/stats-cache.json", {"totalMessages": 1234})
@@ -110,6 +158,7 @@ def build_homes() -> dict[str, float]:
     mtimes = {
         f"{full}/.claude/projects/old/session0.jsonl": datetime(2026, 10, 30, tzinfo=UTC),
         f"{full}/.claude/projects/proj-a/session1.jsonl": datetime(2026, 11, 10, tzinfo=UTC),
+        f"{full}/.claude/projects/proj-c/session3.jsonl": datetime(2026, 11, 30, 10, tzinfo=UTC),
         f"{full}/.claude/projects/proj-b/session2.jsonl": NOW - timedelta(hours=1),
     }
     out = {}

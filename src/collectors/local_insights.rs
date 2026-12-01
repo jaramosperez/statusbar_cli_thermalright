@@ -695,6 +695,75 @@ pub fn json_int(v: &Value) -> Option<i64> {
     }
 }
 
+/// USD per million tokens: (input, output, cache read), most specific model first.
+/// Cache writes cost 1.25x input (5 min TTL) or 2x input (1 h TTL).
+const MODEL_PRICES: &[(&str, (f64, f64, f64))] = &[
+    ("fable-5-2", (8.0, 40.0, 0.20)),
+    ("mythos-5-2", (8.0, 40.0, 0.20)),
+    ("fable", (10.0, 50.0, 1.0)),
+    ("mythos", (10.0, 50.0, 1.0)),
+    ("opus-5-5", (4.0, 20.0, 0.20)),
+    ("opus-5", (5.0, 25.0, 0.50)),
+    ("opus-4-8", (5.0, 25.0, 0.50)),
+    ("opus-4-7", (5.0, 25.0, 0.50)),
+    ("opus-4-6", (5.0, 25.0, 0.50)),
+    ("opus-4-5", (5.0, 25.0, 0.50)),
+    ("opus", (15.0, 75.0, 1.50)),
+    ("sonnet-5-5", (2.0, 10.0, 0.10)),
+    ("sonnet-5", (2.0, 10.0, 0.20)),
+    ("sonnet", (3.0, 15.0, 0.30)),
+    ("haiku-5-5", (0.10, 0.50, 0.01)),
+    ("haiku-4-5", (1.0, 5.0, 0.10)),
+    ("haiku", (0.80, 4.0, 0.08)),
+];
+/// Claude Haiku 5.5 prompts over 100K tokens are billed at $0.50 / $2.50.
+const HAIKU_55_LONG: (f64, f64, f64) = (0.50, 2.50, 0.05);
+
+fn usage_int(u: &serde_json::Map<String, Value>, key: &str) -> u64 {
+    match u.get(key) {
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .map(|v| v.max(0) as u64)
+            .or_else(|| n.as_f64().map(|f| f.max(0.0) as u64))
+            .unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// API-list-price estimate for one response (0.0 for unknown/synthetic models).
+pub fn estimate_cost_usd(model: Option<&str>, u: &serde_json::Map<String, Value>) -> f64 {
+    let low = model.unwrap_or("").to_lowercase();
+    let Some(mut prices) = MODEL_PRICES
+        .iter()
+        .find(|(k, _)| low.contains(k))
+        .map(|(_, p)| *p)
+    else {
+        return 0.0;
+    };
+    let inp = usage_int(u, "input_tokens");
+    let out = usage_int(u, "output_tokens");
+    let read = usage_int(u, "cache_read_input_tokens");
+    let write = usage_int(u, "cache_creation_input_tokens");
+    let (mut w5, mut w1h) = (0, 0);
+    if let Some(split) = u.get("cache_creation").and_then(Value::as_object) {
+        w5 = usage_int(split, "ephemeral_5m_input_tokens");
+        w1h = usage_int(split, "ephemeral_1h_input_tokens");
+    }
+    if w5 + w1h == 0 {
+        w5 = write;
+    }
+    if low.contains("haiku-5-5") && inp + read + w5 + w1h > 100_000 {
+        prices = HAIKU_55_LONG;
+    }
+    let (p_in, p_out, p_read) = prices;
+    let total = inp as f64 * p_in
+        + out as f64 * p_out
+        + read as f64 * p_read
+        + w5 as f64 * p_in * 1.25
+        + w1h as f64 * p_in * 2.0;
+    total / 1_000_000.0
+}
+
 /// Python `_extract_tokens_and_cost`.
 fn extract_tokens_and_cost(rec: &Value) -> (i64, f64) {
     let usage = rec
@@ -714,13 +783,23 @@ fn extract_tokens_and_cost(rec: &Value) -> (i64, f64) {
     .iter()
     .filter_map(|k| u.get(*k).filter(|v| v.is_number()).and_then(json_int))
     .sum();
-    let cost = rec.get("costUSD").and_then(Value::as_f64).unwrap_or(0.0);
+    let cost = match rec.get("costUSD").filter(|v| v.is_number()) {
+        Some(c) => c.as_f64().unwrap_or(0.0),
+        // Current Claude Code transcripts carry no costUSD: estimate from list prices.
+        None => estimate_cost_usd(
+            rec.get("message")
+                .and_then(|m| m.get("model"))
+                .and_then(Value::as_str),
+            u,
+        ),
+    };
     (tokens, cost)
 }
 
 /// Python `_parse_jsonl_file_daily`.
 fn parse_jsonl_file_daily(path: &Path) -> DailyTotals {
     let mut daily = DailyTotals::new();
+    let mut seen = std::collections::HashSet::new();
     let Ok(f) = File::open(path) else {
         return daily;
     };
@@ -734,6 +813,23 @@ fn parse_jsonl_file_daily(path: &Path) -> DailyTotals {
         };
         if !rec.is_object() {
             continue;
+        }
+        // Claude Code writes one line per content block, each repeating the message
+        // usage: count every (message id, request id) once.
+        if let Some(id) = rec
+            .get("message")
+            .and_then(|m| m.get("id"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            let req = rec
+                .get("requestId")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if !seen.insert((id.to_string(), req)) {
+                continue;
+            }
         }
         let (tokens, cost) = extract_tokens_and_cost(&rec);
         if tokens <= 0 && cost <= 0.0 {

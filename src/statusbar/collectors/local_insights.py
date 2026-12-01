@@ -218,10 +218,64 @@ def inspect_ecosystem_counts(
     return counts
 
 
+# USD per million tokens: (input, output, cache read), most specific model first.
+# Cache writes cost 1.25x input (5 min TTL) or 2x input (1 h TTL).
+_MODEL_PRICES: tuple[tuple[str, tuple[float, float, float]], ...] = (
+    ("fable-5-2", (8.0, 40.0, 0.20)),
+    ("mythos-5-2", (8.0, 40.0, 0.20)),
+    ("fable", (10.0, 50.0, 1.0)),
+    ("mythos", (10.0, 50.0, 1.0)),
+    ("opus-5-5", (4.0, 20.0, 0.20)),
+    ("opus-5", (5.0, 25.0, 0.50)),
+    ("opus-4-8", (5.0, 25.0, 0.50)),
+    ("opus-4-7", (5.0, 25.0, 0.50)),
+    ("opus-4-6", (5.0, 25.0, 0.50)),
+    ("opus-4-5", (5.0, 25.0, 0.50)),
+    ("opus", (15.0, 75.0, 1.50)),
+    ("sonnet-5-5", (2.0, 10.0, 0.10)),
+    ("sonnet-5", (2.0, 10.0, 0.20)),
+    ("sonnet", (3.0, 15.0, 0.30)),
+    ("haiku-5-5", (0.10, 0.50, 0.01)),
+    ("haiku-4-5", (1.0, 5.0, 0.10)),
+    ("haiku", (0.80, 4.0, 0.08)),
+)
+# Claude Haiku 5.5 prompts over 100K tokens are billed at $0.50 / $2.50.
+_HAIKU_55_LONG = (0.50, 2.50, 0.05)
+
+
+def _usage_int(usage: dict[str, Any], key: str) -> int:
+    val = usage.get(key)
+    return max(0, int(val)) if isinstance(val, (int, float)) else 0
+
+
+def estimate_cost_usd(model: str | None, usage: dict[str, Any]) -> float:
+    """API-list-price estimate for one response (0.0 for unknown/synthetic models)."""
+    low = (model or "").lower()
+    prices = next((p for key, p in _MODEL_PRICES if key in low), None)
+    if prices is None:
+        return 0.0
+    inp = _usage_int(usage, "input_tokens")
+    out = _usage_int(usage, "output_tokens")
+    read = _usage_int(usage, "cache_read_input_tokens")
+    write = _usage_int(usage, "cache_creation_input_tokens")
+    split = usage.get("cache_creation")
+    w5 = w1h = 0
+    if isinstance(split, dict):
+        w5 = _usage_int(split, "ephemeral_5m_input_tokens")
+        w1h = _usage_int(split, "ephemeral_1h_input_tokens")
+    if w5 + w1h == 0:
+        w5 = write
+    if "haiku-5-5" in low and inp + read + w5 + w1h > 100_000:
+        prices = _HAIKU_55_LONG
+    p_in, p_out, p_read = prices
+    total = inp * p_in + out * p_out + read * p_read + w5 * p_in * 1.25 + w1h * p_in * 2.0
+    return total / 1_000_000
+
+
 def _extract_tokens_and_cost(record: dict[str, Any]) -> tuple[int, float]:
+    msg = record.get("message")
     usage = record.get("usage")
     if not isinstance(usage, dict):
-        msg = record.get("message")
         usage = msg.get("usage") if isinstance(msg, dict) else None
     if not isinstance(usage, dict):
         return 0, 0.0
@@ -237,15 +291,19 @@ def _extract_tokens_and_cost(record: dict[str, Any]) -> tuple[int, float]:
         if isinstance(val, (int, float)):
             tokens += int(val)
 
-    cost = 0.0
     raw_cost = record.get("costUSD")
     if isinstance(raw_cost, (int, float)):
         cost = float(raw_cost)
+    else:
+        # Current Claude Code transcripts carry no costUSD: estimate from list prices.
+        model = msg.get("model") if isinstance(msg, dict) else None
+        cost = estimate_cost_usd(model if isinstance(model, str) else None, usage)
     return tokens, cost
 
 
 def _parse_jsonl_file_daily(path: Path) -> dict[str, tuple[int, float]]:
     daily: dict[str, tuple[int, float]] = {}
+    seen: set[tuple[str, str]] = set()
     try:
         with path.open("r", encoding="utf-8", errors="ignore") as handle:
             for line in handle:
@@ -257,6 +315,16 @@ def _parse_jsonl_file_daily(path: Path) -> dict[str, tuple[int, float]]:
                     continue
                 if not isinstance(rec, dict):
                     continue
+                # Claude Code writes one line per content block, each repeating the
+                # message usage: count every (message id, request id) once.
+                msg = rec.get("message")
+                msg_id = msg.get("id") if isinstance(msg, dict) else None
+                if isinstance(msg_id, str) and msg_id:
+                    req = rec.get("requestId")
+                    key = (msg_id, req if isinstance(req, str) else "")
+                    if key in seen:
+                        continue
+                    seen.add(key)
                 tokens, cost = _extract_tokens_and_cost(rec)
                 if tokens <= 0 and cost <= 0.0:
                     continue
