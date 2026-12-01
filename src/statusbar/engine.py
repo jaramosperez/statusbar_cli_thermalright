@@ -48,10 +48,26 @@ from statusbar.transports.preview_window import PreviewWindow
 from statusbar.transports.thermalright_usb import ThermalrightUSBTransport
 
 USB_KEEPALIVE_SEC = 0.8
+FAST_POLL_SEC = 2.0
+SLOW_POLL_SEC = 30.0
+
+logger = logging.getLogger(__name__)
+
+
+def _encode_image(image: Image.Image, fmt: str, **params: Any) -> bytes:
+    buf = io.BytesIO()
+    image.save(buf, format=fmt, **params)
+    return buf.getvalue()
 
 
 class StatusbarEngine:
-    """Coordinates collectors, simulation overlays, 480x480 rendering, and output transports."""
+    """Coordinates collectors, simulation overlays, 480x480 rendering, and output transports.
+
+    Locking: ``_render_lock`` serializes rendering and owns the USB transport;
+    ``_lock`` guards shared state and is only held briefly. When both are needed,
+    always acquire ``_render_lock`` first. Rendering and frame encoding happen
+    outside ``_lock`` so API reads never wait on a frame.
+    """
 
     def __init__(
         self,
@@ -64,8 +80,13 @@ class StatusbarEngine:
         renderer: CanvasRenderer | None = None,
         usb_transport_factory: Callable[[DashboardProfile], FrameTransport] | None = None,
         preview_window_factory: Callable[[Callable[[], bytes]], PreviewWindow] | None = None,
+        fast_poll_sec: float = FAST_POLL_SEC,
+        slow_poll_sec: float = SLOW_POLL_SEC,
     ) -> None:
         self._lock = threading.RLock()
+        self._render_lock = threading.Lock()
+        self._fast_poll_sec = fast_poll_sec
+        self._slow_poll_sec = slow_poll_sec
         self._profile_path = profile_path
         self._state_cache_path = state_cache_path or default_state_cache_path(profile_path)
         self._profile = load_profile(profile_path)
@@ -114,11 +135,14 @@ class StatusbarEngine:
         self._last_usb_retry_ts = 0.0
         self._anim_tick = 0
         self._last_frame_digest: bytes | None = None
+        self._frame_dirty = True
         self._last_usb_push_ts = 0.0
 
+        # Encoded bytes are produced lazily on first request and reused until the frame changes.
         self._latest_image: Image.Image = Image.new("RGB", (480, 480), (242, 245, 250))
-        self._latest_png = b""
-        self._latest_jpeg = b""
+        self._frame_gen = 0
+        self._latest_png: bytes | None = None
+        self._latest_jpeg: bytes | None = None
 
         self._stop_event = threading.Event()
         self._wake_event = threading.Event()
@@ -133,13 +157,32 @@ class StatusbarEngine:
             return
         self._stop_event.clear()
         self._sync_preview_window()
-        t_collect = threading.Thread(
-            target=self._collector_loop,
-            name="collector-loop",
-            daemon=True,
-        )
-        t_render = threading.Thread(target=self._render_loop, name="render-loop", daemon=True)
-        self._threads = [t_collect, t_render]
+        # One thread per source so a slow network poll (Claude/Cursor) never
+        # stalls the fast local ones (Antigravity RPC, telemetry).
+        threads: list[threading.Thread] = []
+        for tid in self._collectors:
+            interval = (
+                self._fast_poll_sec if tid == ToolId.antigravity else self._slow_poll_sec
+            )
+            threads.append(
+                threading.Thread(
+                    target=self._poll_loop,
+                    args=(f"collector:{tid.value}", lambda t=tid: self._poll_tool(t), interval),
+                    name=f"poll-{tid.value}",
+                    daemon=True,
+                )
+            )
+        if self._telemetry_collector is not None:
+            threads.append(
+                threading.Thread(
+                    target=self._poll_loop,
+                    args=("telemetry", self._poll_telemetry, self._fast_poll_sec),
+                    name="poll-telemetry",
+                    daemon=True,
+                )
+            )
+        threads.append(threading.Thread(target=self._render_loop, name="render-loop", daemon=True))
+        self._threads = threads
         for t in self._threads:
             t.start()
 
@@ -147,12 +190,14 @@ class StatusbarEngine:
         """Stop background loops and release USB/preview resources cleanly."""
         self._stop_event.set()
         self._wake_event.set()
+        deadline = time.monotonic() + 3.0
         for t in self._threads:
-            t.join(timeout=2.0)
+            t.join(timeout=max(0.0, deadline - time.monotonic()))
         self._threads = []
+        with self._render_lock:
+            self._close_usb()
         with self._lock:
             self._maybe_save_state_cache_locked(force=True)
-            self._close_usb_locked()
             if self._preview_window is not None:
                 self._preview_window.stop()
                 self._preview_window = None
@@ -172,24 +217,23 @@ class StatusbarEngine:
             return self._profile
 
     def update_profile(self, patch: dict[str, Any]) -> DashboardProfile:
-        with self._lock:
-            old_mode = self._profile.output_mode
-            old_usb = (
-                self._profile.usb_vid,
-                self._profile.usb_pid,
-                self._profile.usb_format,
-            )
-            updated = persist_profile_patch(self._profile, patch, path=self._profile_path)
-            self._profile = updated
-            self._health = self._health.model_copy(
-                update={"requested_mode": updated.output_mode}
-            )
-            new_usb = (updated.usb_vid, updated.usb_pid, updated.usb_format)
-            if updated.output_mode != old_mode or new_usb != old_usb:
-                self._close_usb_locked()
-                self._last_usb_retry_ts = 0.0
-                self._last_usb_push_ts = 0.0
-                if updated.output_mode == OutputMode.trcc_coexist:
+        # _render_lock first: a USB reset must not race an in-flight frame push.
+        with self._render_lock:
+            with self._lock:
+                old_mode = self._profile.output_mode
+                old_usb = (
+                    self._profile.usb_vid,
+                    self._profile.usb_pid,
+                    self._profile.usb_format,
+                )
+                updated = persist_profile_patch(self._profile, patch, path=self._profile_path)
+                self._profile = updated
+                self._health = self._health.model_copy(
+                    update={"requested_mode": updated.output_mode}
+                )
+                new_usb = (updated.usb_vid, updated.usb_pid, updated.usb_format)
+                usb_changed = updated.output_mode != old_mode or new_usb != old_usb
+                if usb_changed and updated.output_mode == OutputMode.trcc_coexist:
                     self._health = self._health.model_copy(
                         update={
                             "active_mode": OutputMode.trcc_coexist,
@@ -199,8 +243,12 @@ class StatusbarEngine:
                             "last_error": None,
                         }
                     )
-            self._sync_preview_window()
-            self._last_frame_digest = None
+                self._sync_preview_window()
+                self._frame_dirty = True
+            if usb_changed:
+                self._close_usb()
+                self._last_usb_retry_ts = 0.0
+                self._last_usb_push_ts = 0.0
         self._wake_event.set()
         self.render_once(force_usb=False)
         return updated
@@ -208,7 +256,7 @@ class StatusbarEngine:
     def set_simulation(self, sim: SimulationState) -> SimulationState:
         with self._lock:
             self._simulation = sim
-            self._last_frame_digest = None
+            self._frame_dirty = True
         self._wake_event.set()
         self.render_once(force_usb=False)
         return sim
@@ -218,7 +266,7 @@ class StatusbarEngine:
             collector = self._collectors[tool_id]
             updated = collector.ingest_event(payload)
             self._tools[tool_id] = updated
-            self._last_frame_digest = None
+            self._frame_dirty = True
             self._maybe_save_state_cache_locked()
         self._wake_event.set()
         return updated
@@ -268,82 +316,119 @@ class StatusbarEngine:
 
     def get_latest_png(self) -> bytes:
         with self._lock:
-            return self._latest_png
+            if self._latest_png is not None:
+                return self._latest_png
+            image, gen = self._latest_image, self._frame_gen
+        data = _encode_image(image, "PNG", optimize=False)
+        with self._lock:
+            if self._frame_gen == gen:
+                self._latest_png = data
+        return data
 
     def get_latest_jpeg_and_fps(self) -> tuple[bytes, float]:
         with self._lock:
-            return self._latest_jpeg, self._health.current_fps
+            fps = self._health.current_fps
+            if self._latest_jpeg is not None:
+                return self._latest_jpeg, fps
+            image, gen = self._latest_image, self._frame_gen
+            quality = self._profile.jpeg_quality
+        data = _encode_image(image, "JPEG", quality=quality)
+        with self._lock:
+            if self._frame_gen == gen:
+                self._latest_jpeg = data
+        return data, fps
+
+    def _poll_tool(self, tid: ToolId) -> None:
+        status = self._collectors[tid].poll()
+        with self._lock:
+            self._tools[tid] = status
+            self._maybe_save_state_cache_locked()
+
+    def _poll_telemetry(self) -> None:
+        telem = self._telemetry_collector.poll()
+        with self._lock:
+            self._telemetry = telem
 
     def poll_collectors_once(self) -> None:
         """Poll all configured collectors once (fault-isolated per collector)."""
-        for tid, collector in self._collectors.items():
+        for tid in self._collectors:
             try:
-                status = collector.poll()
-                with self._lock:
-                    self._tools[tid] = status
+                self._poll_tool(tid)
             except Exception:
-                pass
+                logger.debug("Collector %s poll failed", tid.value, exc_info=True)
         if self._telemetry_collector is not None:
             try:
-                telem = self._telemetry_collector.poll()
-                with self._lock:
-                    self._telemetry = telem
+                self._poll_telemetry()
             except Exception:
-                pass
+                logger.debug("Telemetry poll failed", exc_info=True)
         with self._lock:
             self._maybe_save_state_cache_locked(force=True)
 
     def render_once(self, *, force_usb: bool = True) -> None:
-        """Render a single 480x480 frame and dispatch to active transport(s)."""
-        with self._lock:
-            tools = self._effective_tools_locked()
-            telemetry = self._telemetry
-            profile = self._profile
-            any_thinking = any(s.activity == ActivityState.thinking for s in tools.values())
-            fps = float(profile.active_fps if any_thinking else profile.idle_fps)
-            tick = self._anim_tick if any_thinking else 0
-            if any_thinking:
-                self._anim_tick += 1
+        """Render a single 480x480 frame and dispatch to active transport(s).
+
+        Only the state snapshot and result publication hold ``_lock``; drawing,
+        hashing and USB I/O run outside it. PNG/JPEG encoding is deferred to the
+        first consumer and skipped entirely while the frame is unchanged.
+        """
+        with self._render_lock:
+            with self._lock:
+                tools = self._effective_tools_locked()
+                telemetry = self._telemetry
+                profile = self._profile
+                any_thinking = any(s.activity == ActivityState.thinking for s in tools.values())
+                fps = float(profile.active_fps if any_thinking else profile.idle_fps)
+                tick = self._anim_tick if any_thinking else 0
+                if any_thinking:
+                    self._anim_tick += 1
+                forced = self._frame_dirty
+                self._frame_dirty = False
 
             image = self._renderer.render(tools, telemetry, profile, anim_tick=tick)
-
-            png_buf = io.BytesIO()
-            image.save(png_buf, format="PNG", optimize=False)
-            png_bytes = png_buf.getvalue()
-
-            jpg_buf = io.BytesIO()
-            image.save(jpg_buf, format="JPEG", quality=profile.jpeg_quality)
-            jpg_bytes = jpg_buf.getvalue()
-
             digest = hashlib.blake2b(image.tobytes(), digest_size=16).digest()
-            changed = digest != self._last_frame_digest
+            changed = forced or digest != self._last_frame_digest
             self._last_frame_digest = digest
-            self._latest_image = image
-            self._latest_png = png_bytes
-            self._latest_jpeg = jpg_bytes
-            self._health = self._health.model_copy(update={"current_fps": fps})
+
+            with self._lock:
+                if changed:
+                    self._latest_image = image
+                    self._frame_gen += 1
+                    self._latest_png = None
+                    self._latest_jpeg = None
+                self._health = self._health.model_copy(update={"current_fps": fps})
+                if profile.output_mode == OutputMode.trcc_coexist:
+                    self._health = self._health.model_copy(
+                        update={
+                            "active_mode": OutputMode.trcc_coexist,
+                            "connected": True,
+                            "fallback_active": False,
+                            "device_label": "Preview / TRCC Screen Cast",
+                            "frames_sent": self._health.frames_sent + (1 if changed else 0),
+                        }
+                    )
 
             if profile.output_mode == OutputMode.direct_hardware and force_usb:
-                self._dispatch_usb_locked(image, profile, changed=changed)
-            elif profile.output_mode == OutputMode.trcc_coexist:
-                self._health = self._health.model_copy(
-                    update={
-                        "active_mode": OutputMode.trcc_coexist,
-                        "connected": True,
-                        "fallback_active": False,
-                        "device_label": "Preview / TRCC Screen Cast",
-                        "frames_sent": self._health.frames_sent + (1 if changed else 0),
-                    }
-                )
+                self._dispatch_usb(image, profile, changed=changed)
 
-    def _dispatch_usb_locked(
+    def _set_health(self, **updates: Any) -> None:
+        with self._lock:
+            self._health = self._health.model_copy(update=updates)
+
+    def _dispatch_usb(
         self,
         image: Image.Image,
         profile: DashboardProfile,
         *,
         changed: bool,
     ) -> None:
+        """Push a frame over USB. Caller must hold ``_render_lock`` (not ``_lock``)."""
         now_mono = time.monotonic()
+        fallback = {
+            "active_mode": OutputMode.trcc_coexist,
+            "connected": True,
+            "fallback_active": True,
+            "device_label": "Preview / TRCC Screen Cast (USB fallback)",
+        }
         if self._usb_transport is None:
             if now_mono - self._last_usb_retry_ts < 5.0:
                 return
@@ -351,40 +436,35 @@ class StatusbarEngine:
             transport = self._usb_factory(profile)
             try:
                 transport.open()
-                self._usb_transport = transport
-                self._last_usb_push_ts = 0.0
-                self._health = self._health.model_copy(
-                    update={
-                        "active_mode": OutputMode.direct_hardware,
-                        "connected": True,
-                        "fallback_active": False,
-                        "device_label": getattr(
-                            transport,
-                            "device_label",
-                            f"Thermalright {profile.usb_vid:04X}:{profile.usb_pid:04X}",
-                        ),
-                        "last_error": None,
-                    }
-                )
             except TransportUnavailableError as exc:
-                self._usb_transport = None
-                self._health = self._health.model_copy(
-                    update={
-                        "active_mode": OutputMode.trcc_coexist,
-                        "connected": True,
-                        "fallback_active": True,
-                        "device_label": "Preview / TRCC Screen Cast (USB fallback)",
-                        "last_error": str(exc),
-                    }
-                )
+                self._set_health(**fallback, last_error=str(exc))
                 return
+            self._usb_transport = transport
+            self._last_usb_push_ts = 0.0
+            self._set_health(
+                active_mode=OutputMode.direct_hardware,
+                connected=True,
+                fallback_active=False,
+                device_label=getattr(
+                    transport,
+                    "device_label",
+                    f"Thermalright {profile.usb_vid:04X}:{profile.usb_pid:04X}",
+                ),
+                last_error=None,
+            )
 
         if not changed and (now_mono - self._last_usb_push_ts) < USB_KEEPALIVE_SEC:
             return
 
         try:
             self._usb_transport.send_frame(image, jpeg_quality=profile.jpeg_quality)
-            self._last_usb_push_ts = now_mono
+        except TransportUnavailableError as exc:
+            self._close_usb()
+            self._last_usb_retry_ts = now_mono
+            self._set_health(**fallback, last_error=str(exc))
+            return
+        self._last_usb_push_ts = now_mono
+        with self._lock:
             self._health = self._health.model_copy(
                 update={
                     "active_mode": OutputMode.direct_hardware,
@@ -394,25 +474,14 @@ class StatusbarEngine:
                     "frames_sent": self._health.frames_sent + 1,
                 }
             )
-        except TransportUnavailableError as exc:
-            self._close_usb_locked()
-            self._last_usb_retry_ts = now_mono
-            self._health = self._health.model_copy(
-                update={
-                    "active_mode": OutputMode.trcc_coexist,
-                    "connected": True,
-                    "fallback_active": True,
-                    "device_label": "Preview / TRCC Screen Cast (USB fallback)",
-                    "last_error": str(exc),
-                }
-            )
 
-    def _close_usb_locked(self) -> None:
+    def _close_usb(self) -> None:
+        """Release the USB transport. Caller must hold ``_render_lock``."""
         if self._usb_transport is not None:
             try:
                 self._usb_transport.close()
             except Exception:
-                pass
+                logger.debug("USB close failed", exc_info=True)
             self._usb_transport = None
 
     def _sync_preview_window(self) -> None:
@@ -425,45 +494,18 @@ class StatusbarEngine:
             self._preview_window.stop()
             self._preview_window = None
 
-    def _collector_loop(self) -> None:
-        last_slow_poll = -999.0
+    def _poll_loop(self, name: str, poll: Callable[[], None], interval: float) -> None:
         while not self._stop_event.is_set():
-            now = time.monotonic()
-            # Fast poll for Antigravity local RPC & optional telemetry (~2s)
-            for tid in (ToolId.antigravity,):
-                try:
-                    status = self._collectors[tid].poll()
-                    with self._lock:
-                        self._tools[tid] = status
-                except Exception:
-                    pass
-            if self._telemetry_collector is not None:
-                try:
-                    telem = self._telemetry_collector.poll()
-                    with self._lock:
-                        self._telemetry = telem
-                except Exception:
-                    pass
-
-            # Slower poll for Claude passive/OAuth & Cursor external API (~30s)
-            if now - last_slow_poll >= 30.0:
-                last_slow_poll = now
-                for tid in (ToolId.claude_code, ToolId.cursor):
-                    try:
-                        status = self._collectors[tid].poll()
-                        with self._lock:
-                            self._tools[tid] = status
-                    except Exception:
-                        pass
-
-            with self._lock:
-                self._maybe_save_state_cache_locked()
-
-            self._stop_event.wait(2.0)
+            try:
+                poll()
+            except Exception:
+                logger.debug("Poll %s failed", name, exc_info=True)
+            self._stop_event.wait(interval)
 
     def _render_loop(self) -> None:
-        logger = logging.getLogger(__name__)
         while not self._stop_event.is_set():
+            # Clear before rendering so a wake requested mid-frame is not lost.
+            self._wake_event.clear()
             try:
                 self.render_once(force_usb=True)
             except Exception:
@@ -471,4 +513,3 @@ class StatusbarEngine:
             with self._lock:
                 fps = self._health.current_fps
             self._wake_event.wait(timeout=1.0 / max(1.0, fps))
-            self._wake_event.clear()
