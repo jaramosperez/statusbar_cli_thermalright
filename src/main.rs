@@ -1,7 +1,8 @@
 //! `statusbar` command line (Rust port). Mirrors the Python `statusbar` CLI.
 //!
-//! Implemented so far: `test-usb` and `render`. Serving the panel, hooks and
-//! diagnostics still run on the Python implementation until phases 2 and 3 land.
+//! Implemented so far: `test-usb`, `render`, `hook`, `install-hooks` and
+//! `uninstall-hooks`. Serving the panel and diagnostics still run on the Python
+//! implementation until phase 3 lands.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -11,6 +12,7 @@ use std::time::{Duration, Instant};
 use clap::{Parser, Subcommand};
 use statusbar::collectors::simulator::StateSimulator;
 use statusbar::config::load_profile;
+use statusbar::hooks::{installer, run_hook, HookTool};
 use statusbar::models::{
     LayoutMode, SimulationPreset, SimulationState, SystemTelemetry, TerminalViewMode, ThemeMode,
     ToolId, ToolStatus, UsbFrameFormat,
@@ -77,6 +79,39 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         tick: u64,
     },
+    /// IDE hook forwarder: read hook JSON on stdin, POST it to the panel (always exits 0)
+    Hook {
+        /// IDE that runs the hook
+        #[arg(value_enum)]
+        tool: HookTool,
+        /// Hook event name (tool-specific default)
+        #[arg(long)]
+        event: Option<String>,
+        /// Override the /api/events URL
+        #[arg(long)]
+        url: Option<String>,
+        /// Extra arguments are ignored so a hook never fails on them
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        rest: Vec<String>,
+    },
+    /// Register non-blocking Claude Code, Cursor, and AGY hooks
+    InstallHooks,
+    /// Remove Statusbar hooks from Claude Code, Cursor, and AGY
+    UninstallHooks,
+}
+
+fn report_hooks(verb: &str, results: Vec<(&'static str, std::io::Result<PathBuf>)>) -> ExitCode {
+    let mut code = ExitCode::SUCCESS;
+    for (name, res) in results {
+        match res {
+            Ok(path) => println!("{verb} {name} hooks -> {}", path.display()),
+            Err(e) => {
+                eprintln!("ERROR: {name} hooks: {e}");
+                code = ExitCode::FAILURE;
+            }
+        }
+    }
+    code
 }
 
 /// Parse decimal or 0x-prefixed hex, like Python's `int(x, 0)`.
@@ -177,7 +212,12 @@ fn run_test_usb(
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        // A hook must never fail the IDE (exit code 2 blocks a Claude Code tool call).
+        Err(_) if std::env::args().any(|a| a == "hook") => return ExitCode::SUCCESS,
+        Err(e) => e.exit(),
+    };
     match cli.command {
         Some(Command::TestUsb {
             fmt,
@@ -218,10 +258,22 @@ fn main() -> ExitCode {
             );
             ExitCode::SUCCESS
         }
+        Some(Command::Hook {
+            tool, event, url, ..
+        }) => {
+            run_hook(tool, event.as_deref(), url.as_deref());
+            ExitCode::SUCCESS
+        }
+        Some(Command::InstallHooks) => report_hooks(
+            "Installed",
+            installer::install_all_hooks(&installer::current_exe()),
+        ),
+        Some(Command::UninstallHooks) => report_hooks("Removed", installer::uninstall_all_hooks()),
         None => {
             eprintln!(
-                "The Rust port does not serve the panel yet (phases 2-3). \
-                 Use the Python `statusbar` to run it; available here: test-usb, render."
+                "The Rust port does not serve the panel yet (phase 3). Use the Python \
+                 `statusbar` to run it; available here: test-usb, render, hook, \
+                 install-hooks, uninstall-hooks."
             );
             ExitCode::from(2)
         }

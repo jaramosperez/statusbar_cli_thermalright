@@ -1,0 +1,406 @@
+{
+  "fake_cwd": "C:/fake/process-cwd",
+  "hooks": [
+    [
+      "claude",
+      [
+        "--event",
+        "statusline"
+      ],
+      "{\"model\": {\"display_name\": \"Opus 4.6\", \"id\": \"claude-opus-4-6\"}, \"workspace\": {\"current_dir\": \"  D:/repos/app  \"}, \"rate_limits\": {\"five_hour\": {\"used_percentage\": 42.5}, \"seven_day\": {\"used_percentage\": \"3.5\"}}}",
+      {},
+      {
+        "body": {
+          "event": "status_update",
+          "raw_statusline": {
+            "model": {
+              "display_name": "Opus 4.6",
+              "id": "claude-opus-4-6"
+            },
+            "workspace": {
+              "current_dir": "  D:/repos/app  "
+            },
+            "rate_limits": {
+              "five_hour": {
+                "used_percentage": 42.5
+              },
+              "seven_day": {
+                "used_percentage": "3.5"
+              }
+            }
+          },
+          "cwd": "D:/repos/app"
+        },
+        "stdout": "[Opus 4.6] | 5h:42% | 7d:4%\n"
+      }
+    ],
+    [
+      "claude",
+      [
+        "--event",
+        "statusline"
+      ],
+      "{}",
+      {},
+      {
+        "body": {
+          "event": "status_update",
+          "raw_statusline": {},
+          "cwd": "C:/fake/process-cwd"
+        },
+        "stdout": "[Claude]\n"
+      }
+    ],
+    [
+      "claude",
+      [
+        "--event",
+        "statusline"
+      ],
+      "{\"rate_limits\": {\"five_hour\": {}}}",
+      {},
+      {
+        "body": {
+          "event": "status_update",
+          "raw_statusline": {
+            "rate_limits": {
+              "five_hour": {}
+            }
+          },
+          "cwd": "C:/fake/process-cwd"
+        },
+        "stdout": "[Claude]\n"
+      }
+    ],
+    [
+      "claude",
+      [
+        "--event",
+        "thinking_heartbeat",
+        "--unknown",
+        "x"
+      ],
+      "{\"cwd\": \"  \", \"model\": {\"display_name\": \"Sonnet\"}, \"tool_name\": \" Bash \"}",
+      {},
+      {
+        "body": {
+          "event": "thinking_heartbeat",
+          "cwd": "C:/fake/process-cwd",
+          "active_model": "Sonnet",
+          "current_action": "Tool: Bash"
+        },
+        "stdout": ""
+      }
+    ],
+    [
+      "claude",
+      [],
+      "{\"workspace\": {\"current_dir\": \"  \"}}",
+      {},
+      {
+        "body": {
+          "event": "status_update",
+          "cwd": null
+        },
+        "stdout": ""
+      }
+    ],
+    [
+      "claude",
+      [
+        "--event",
+        "thinking_stop"
+      ],
+      "not json",
+      {},
+      {
+        "body": {
+          "event": "thinking_stop",
+          "cwd": "C:/fake/process-cwd"
+        },
+        "stdout": ""
+      }
+    ],
+    [
+      "claude",
+      [
+        "--event",
+        "thinking_start"
+      ],
+      "[1, 2]",
+      {},
+      {
+        "body": {
+          "event": "thinking_start",
+          "cwd": "C:/fake/process-cwd"
+        },
+        "stdout": ""
+      }
+    ],
+    [
+      "cursor",
+      [],
+      "{\"workspace_roots\": [\"  D:/cur  \", \"x\"], \"model\": \"gpt-5\"}",
+      {},
+      {
+        "body": {
+          "event": "thinking_start",
+          "cwd": "D:/cur",
+          "active_model": "gpt-5"
+        },
+        "stdout": "{\"continue\": true}\n"
+      }
+    ],
+    [
+      "cursor",
+      [
+        "--event",
+        "stop"
+      ],
+      "{\"cwd\": \" C:/c \", \"model\": {\"x\": 1}}",
+      {},
+      {
+        "body": {
+          "event": "thinking_stop",
+          "cwd": "C:/c"
+        },
+        "stdout": "{}\n"
+      }
+    ],
+    [
+      "cursor",
+      [
+        "--event",
+        "THINKING_START"
+      ],
+      "{\"workspace_roots\": [\" \"]}",
+      {},
+      {
+        "body": {
+          "event": "thinking_start",
+          "cwd": null
+        },
+        "stdout": "{\"continue\": true}\n"
+      }
+    ],
+    [
+      "cursor",
+      [
+        "--event",
+        "afterFileEdit"
+      ],
+      "",
+      {},
+      {
+        "body": {
+          "event": "thinking_stop",
+          "cwd": null
+        },
+        "stdout": "{}\n"
+      }
+    ],
+    [
+      "agy",
+      [],
+      "{\"modelName\": \" Auto \", \"model\": {\"id\": \"gpt-oss\"}, \"toolCall\": {\"name\": \"x\"}}",
+      {
+        "ANTIGRAVITY_LS_ADDRESS": " 127.0.0.1:5000 ",
+        "ANTIGRAVITY_CSRF_TOKEN": " tok "
+      },
+      {
+        "body": {
+          "event": "thinking_start",
+          "cwd": null,
+          "active_model": "gpt-oss",
+          "current_action": "Tool: x",
+          "ls_address": "127.0.0.1:5000",
+          "csrf_token": "tok"
+        },
+        "stdout": "{\"injectSteps\": [], \"terminationBehavior\": \"\"}\n"
+      }
+    ],
+    [
+      "agy",
+      [
+        "--event",
+        "statusline"
+      ],
+      "{\"agent_state\": \"Working\", \"model\": {\"display_name\": \"\", \"id\": \" gemini-3-pro-high \"}, \"workspace\": {\"current_dir\": \" \", \"project_dir\": \"D:/agy\"}, \"transcriptPath\": \" C:/t/transcript.jsonl \", \"conversation_id\": \"\", \"conversationId\": \"conv-9\", \"quota\": {\"x\": {\"remaining_fraction\": 0.5}}}",
+      {
+        "ANTIGRAVITY_LS_ADDRESS": "x"
+      },
+      {
+        "body": {
+          "event": "thinking_heartbeat",
+          "cwd": "D:/agy",
+          "raw_statusline": {
+            "agent_state": "Working",
+            "model": {
+              "display_name": "",
+              "id": " gemini-3-pro-high "
+            },
+            "workspace": {
+              "current_dir": " ",
+              "project_dir": "D:/agy"
+            },
+            "transcriptPath": " C:/t/transcript.jsonl ",
+            "conversation_id": "",
+            "conversationId": "conv-9",
+            "quota": {
+              "x": {
+                "remaining_fraction": 0.5
+              }
+            }
+          },
+          "active_model": "gemini-3-pro-high",
+          "transcript_path": "C:/t/transcript.jsonl",
+          "conversation_id": "conv-9"
+        },
+        "stdout": ""
+      }
+    ],
+    [
+      "agy",
+      [
+        "--event",
+        "statusline"
+      ],
+      "{\"agent_state\": \"IDLE\"}",
+      {},
+      {
+        "body": {
+          "event": "thinking_stop",
+          "cwd": null,
+          "raw_statusline": {
+            "agent_state": "IDLE"
+          }
+        },
+        "stdout": ""
+      }
+    ],
+    [
+      "agy",
+      [
+        "--event",
+        "statusline"
+      ],
+      "",
+      {},
+      {
+        "body": {
+          "event": "status_update",
+          "cwd": null
+        },
+        "stdout": ""
+      }
+    ],
+    [
+      "agy",
+      [
+        "--event",
+        "PostToolUse"
+      ],
+      "{\"modelName\": \"Claude Sonnet 4.5\", \"toolCall\": {\"name\": \" run_command \"}, \"workspacePaths\": [\" D:/w \"], \"transcript_path\": \"\", \"transcriptPath\": \"C:/tp\"}",
+      {},
+      {
+        "body": {
+          "event": "thinking_heartbeat",
+          "cwd": "D:/w",
+          "active_model": "Claude Sonnet 4.5",
+          "current_action": "Tool: run_command",
+          "transcript_path": "C:/tp"
+        },
+        "stdout": "{}\n"
+      }
+    ],
+    [
+      "agy",
+      [
+        "--event",
+        "Stop"
+      ],
+      "{\"cwd\": \"C:/s\", \"agent_state\": \"working\"}",
+      {},
+      {
+        "body": {
+          "event": "thinking_stop",
+          "cwd": "C:/s"
+        },
+        "stdout": "{\"decision\": \"allow\"}\n"
+      }
+    ],
+    [
+      "agy",
+      [
+        "--event",
+        "SessionStart"
+      ],
+      "{\"workspacePaths\": [3]}",
+      {},
+      {
+        "body": {
+          "event": "status_update",
+          "cwd": null
+        },
+        "stdout": "{}\n"
+      }
+    ]
+  ],
+  "urls": [
+    [
+      "env_wins",
+      " http://127.0.0.1:9999/ ",
+      "http://127.0.0.1:9999/api/events/cursor"
+    ],
+    [
+      "no_profile",
+      null,
+      "http://127.0.0.1:18480/api/events/cursor"
+    ],
+    [
+      "custom_port",
+      null,
+      "http://127.0.0.1:20000/api/events/cursor"
+    ],
+    [
+      "ipv6",
+      null,
+      "http://[::1]:18481/api/events/cursor"
+    ],
+    [
+      "lan_host",
+      null,
+      "http://127.0.0.1:18480/api/events/cursor"
+    ],
+    [
+      "low_port",
+      null,
+      "http://127.0.0.1:18480/api/events/cursor"
+    ],
+    [
+      "float_port",
+      null,
+      "http://127.0.0.1:18480/api/events/cursor"
+    ],
+    [
+      "bool_port",
+      null,
+      "http://127.0.0.1:18480/api/events/cursor"
+    ],
+    [
+      "empty_host",
+      null,
+      "http://127.0.0.1:20001/api/events/cursor"
+    ],
+    [
+      "bad_json",
+      null,
+      "http://127.0.0.1:18480/api/events/cursor"
+    ],
+    [
+      "not_object",
+      null,
+      "http://127.0.0.1:18480/api/events/cursor"
+    ]
+  ]
+}
