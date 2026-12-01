@@ -6,10 +6,13 @@ description = "Thermalright Grand Vision 360 AI Usage & Thinking Panel (Rust)"
 
 [dependencies]
 ab_glyph = "0.2"
+axum = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
 dirs = "5"
+futures-util = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+log = { version = "0.4", features = ["std"] }
 netstat2 = "0.11"
 nusb = "0.1"
 regex = "1"
