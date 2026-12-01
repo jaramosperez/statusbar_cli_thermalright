@@ -4,7 +4,7 @@
 // TODO(phase2): pub mod claude;
 // TODO(phase2): pub mod cursor;
 pub mod local_insights;
-// TODO(phase2): pub mod simulator;
+pub mod simulator;
 // TODO(phase2): pub mod telemetry;
 
 use serde_json::Value;

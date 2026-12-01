@@ -13,4 +13,15 @@ venv/
 .coverage
 htmlcov/
 
+# Rust
+/target/
+
+# OS / Editor / Backups
+Thumbs.db
+.DS_Store
+*.tmp
+*.bak
+.vscode/
+.idea/
+coverage.xml
 /render-parity/

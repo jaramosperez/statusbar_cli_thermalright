@@ -20,6 +20,8 @@ from statusbar.models import (
     LayoutMode,
     OutputMode,
     QuotaWindow,
+    SimulationPreset,
+    SimulationState,
     TerminalViewMode,
     ThemeMode,
     ToolDetails,
@@ -125,5 +127,23 @@ def main() -> None:
     )
 
 
+def write_simulator_presets() -> None:
+    import statusbar.collectors.simulator as simulator
+
+    simulator.utc_now = lambda: NOW  # freeze the clock used by the presets
+    live = {tid: ToolStatus.default_for(tid) for tid in ToolId}
+    out = {
+        preset.value: {
+            k.value: v.model_dump(mode="json")
+            for k, v in simulator.StateSimulator()
+            .apply(live, SimulationState(enabled=True, preset=preset))
+            .items()
+        }
+        for preset in SimulationPreset
+    }
+    _write("simulator_presets.json", json.dumps(out, indent=2))
+
+
 if __name__ == "__main__":
     main()
+    write_simulator_presets()

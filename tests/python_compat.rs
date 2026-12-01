@@ -106,3 +106,37 @@ fn secret_redaction_matches_python() {
         .collect();
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 }
+
+#[test]
+fn simulator_presets_match_python() {
+    use chrono::{TimeZone, Utc};
+    use statusbar::collectors::simulator::StateSimulator;
+    use statusbar::models::{SimulationPreset, SimulationState};
+
+    let now = Utc.with_ymd_and_hms(2026, 11, 30, 15, 7, 42).unwrap();
+    let live: BTreeMap<ToolId, ToolStatus> =
+        [ToolId::ClaudeCode, ToolId::Cursor, ToolId::Antigravity]
+            .into_iter()
+            .map(|t| (t, ToolStatus::default_for(t)))
+            .collect();
+    let expected = read_json("simulator_presets.json");
+    for preset in [
+        SimulationPreset::None,
+        SimulationPreset::AllThinking,
+        SimulationPreset::ClaudeThinking,
+        SimulationPreset::HighQuota,
+        SimulationPreset::MixedOffline,
+    ] {
+        let key = serde_json::to_value(preset).unwrap();
+        let sim = SimulationState {
+            enabled: true,
+            preset,
+            ..Default::default()
+        };
+        let got = StateSimulator.apply_at(&live, &sim, now);
+        assert_json_eq(
+            &serde_json::to_value(&got).unwrap(),
+            &expected[key.as_str().unwrap()],
+        );
+    }
+}
