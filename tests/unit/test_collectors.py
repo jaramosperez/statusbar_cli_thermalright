@@ -323,6 +323,65 @@ def test_claude_collector_passive_oauth_and_429_backoff(tmp_path: Path) -> None:
     assert calls["count"] == 2
 
 
+def test_antigravity_statusline_populates_hourly_weekly_context_and_cost(tmp_path: Path) -> None:
+    collector = AntigravityCollector(discovery_fn=lambda: None, home_dir=tmp_path)
+    st = collector.ingest_event(
+        {
+            "event": "thinking_heartbeat",
+            "raw_statusline": {
+                "cwd": str(tmp_path),
+                "version": "1.5.20",
+                "agent_state": "working",
+                "model": {"display_name": "Gemini 4 Argon (Medium)"},
+                "context_window": {
+                    "context_window_size": 1_000_000,
+                    "used_percentage": 14.24,
+                    "total_input_tokens": 88_000,
+                    "total_output_tokens": 12_000,
+                    "current_usage": {
+                        "input_tokens": 60_000,
+                        "cache_read_input_tokens": 20_000,
+                    },
+                },
+                "quota": {
+                    "gemini-5h": {
+                        "remaining_fraction": 0.42,
+                        "reset_in_seconds": 7200,
+                    },
+                    "gemini-weekly": {
+                        "remaining_fraction": 0.88,
+                        "reset_in_seconds": 432000,
+                    },
+                },
+                "cost": {"total_usd": 0.42},
+            },
+        }
+    )
+
+    assert st.connection == ConnectionState.online
+    assert st.activity == ActivityState.thinking
+    assert st.source_mode == "statusline"
+    assert st.active_model == "Gemini 4 Argon (Medium)"
+    assert st.primary_quota is not None
+    assert st.primary_quota.label == "GEM"
+    assert st.primary_quota.used_percent == 58.0
+    assert st.secondary_quota is not None
+    assert st.secondary_quota.label == "7d"
+    assert st.secondary_quota.used_percent == 12.0
+    assert st.details.context_used_percent == 14.24
+    assert st.details.context_tokens_text == "80.0K/1M"
+    assert st.details.tokens_session == 100_000
+    assert st.details.cost_session_usd == 0.42
+
+    # Even with RPC discovery returning None, poll preserves online status & quotas within 300s
+    polled = collector.poll()
+    assert polled.connection == ConnectionState.online
+    assert polled.primary_quota is not None
+    assert polled.primary_quota.used_percent == 58.0
+    assert polled.secondary_quota is not None
+    assert polled.secondary_quota.used_percent == 12.0
+
+
 def test_antigravity_hook_endpoint_handoff_and_localhost_guard(tmp_path: Path) -> None:
     seen_hosts: list[str] = []
 

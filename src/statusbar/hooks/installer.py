@@ -13,7 +13,8 @@ _AGY_HOOK_KEY = "statusbar-monitor"
 
 
 def _quote_cmd(exe: str, module: str, event: str) -> str:
-    return f'"{exe}" -m {module} --event {event}'
+    quoted_exe = f'"{exe}"' if " " in exe else exe
+    return f"{quoted_exe} -m {module} --event {event}"
 
 
 def _backup_and_write(path: Path, data: dict[str, Any]) -> None:
@@ -170,9 +171,10 @@ def uninstall_cursor_hooks(hooks_path: Path | None = None) -> Path:
 def install_antigravity_hooks(
     hooks_path: Path | None = None,
     *,
+    settings_path: Path | None = None,
     python_exe: str | None = None,
 ) -> Path:
-    """Register non-blocking Antigravity (AGY) hooks in ~/.gemini/config/hooks.json."""
+    """Register non-blocking AGY hooks + statusLine in ~/.gemini/config & antigravity-cli."""
     target = hooks_path or (Path.home() / ".gemini" / "config" / "hooks.json")
     exe = python_exe or sys.executable
     data = _load_json(target)
@@ -207,18 +209,63 @@ def install_antigravity_hooks(
         ],
     }
     _backup_and_write(target, data)
+
+    ag_settings = (
+        settings_path
+        if settings_path is not None
+        else (
+            (Path.home() / ".gemini" / "antigravity-cli" / "settings.json")
+            if hooks_path is None
+            else None
+        )
+    )
+    if ag_settings is not None:
+        s_data = _load_json(ag_settings)
+        existing_sl = s_data.get("statusLine")
+        if existing_sl is None or (
+            isinstance(existing_sl, dict) and _MARKER in str(existing_sl.get("command", ""))
+        ):
+            s_data["statusLine"] = {
+                "type": "command",
+                "command": _quote_cmd(exe, "statusbar.hooks.agy_hook", "statusline"),
+                "enabled": True,
+                "padding": 0,
+                "stack_with_default": True,
+            }
+            _backup_and_write(ag_settings, s_data)
+
     return target
 
 
-def uninstall_antigravity_hooks(hooks_path: Path | None = None) -> Path:
-    """Remove Statusbar hooks from Antigravity hooks.json."""
+def uninstall_antigravity_hooks(
+    hooks_path: Path | None = None,
+    *,
+    settings_path: Path | None = None,
+) -> Path:
+    """Remove Statusbar hooks and statusLine from Antigravity configuration."""
     target = hooks_path or (Path.home() / ".gemini" / "config" / "hooks.json")
-    if not target.is_file():
-        return target
-    data = _load_json(target)
-    if _AGY_HOOK_KEY in data:
-        data.pop(_AGY_HOOK_KEY, None)
-        _backup_and_write(target, data)
+    if target.is_file():
+        data = _load_json(target)
+        if _AGY_HOOK_KEY in data:
+            data.pop(_AGY_HOOK_KEY, None)
+            _backup_and_write(target, data)
+
+    ag_settings = (
+        settings_path
+        if settings_path is not None
+        else (
+            (Path.home() / ".gemini" / "antigravity-cli" / "settings.json")
+            if hooks_path is None
+            else None
+        )
+    )
+    if ag_settings is not None and ag_settings.is_file():
+        s_data = _load_json(ag_settings)
+        sl = s_data.get("statusLine")
+        if isinstance(sl, dict) and _MARKER in str(sl.get("command", "")):
+            s_data.pop("statusLine", None)
+            _backup_and_write(ag_settings, s_data)
+
     return target
 
 

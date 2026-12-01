@@ -6,7 +6,7 @@ import json
 import os
 import re
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,9 @@ import psutil
 
 from statusbar.collectors.base import degrade_status, truncate_text
 from statusbar.collectors.local_insights import (
+    _humanize_ag_model,
     detect_cli_version,
+    format_compact_tokens,
     inspect_antigravity_last_cwd,
     inspect_antigravity_transcript_usage,
     inspect_ecosystem_counts,
@@ -319,7 +321,7 @@ class AntigravityCollector:
         if endpoint is None:
             if (
                 self._last_hook_at is not None
-                and (now - self._last_hook_at).total_seconds() < 120.0
+                and (now - self._last_hook_at).total_seconds() < 300.0
             ):
                 self._status = self._status.model_copy(
                     update={
@@ -378,7 +380,7 @@ class AntigravityCollector:
             self._cached_endpoint = None
             if (
                 self._last_hook_at is not None
-                and (now - self._last_hook_at).total_seconds() < 120.0
+                and (now - self._last_hook_at).total_seconds() < 300.0
             ):
                 self._status = self._status.model_copy(
                     update={
@@ -531,11 +533,129 @@ class AntigravityCollector:
                 return True
         return False
 
+    @staticmethod
+    def _extract_statusline_quotas(
+        raw: dict[str, Any],
+        active_model: str | None,
+        now: datetime,
+    ) -> tuple[QuotaWindow | None, QuotaWindow | None]:
+        """Parse AGY statusLine `quota` buckets into (hourly_primary, weekly_or_crd_secondary)."""
+        quota_map = raw.get("quota")
+        if not isinstance(quota_map, dict) or not quota_map:
+            return None, None
+
+        entries: list[tuple[str, dict[str, Any]]] = [
+            (str(k), v) for k, v in quota_map.items() if isinstance(v, dict)
+        ]
+        if not entries:
+            return None, None
+        enabled_entries = [(k, v) for k, v in entries if not v.get("disabled")]
+        if enabled_entries:
+            entries = enabled_entries
+
+        hourly: list[tuple[str, dict[str, Any]]] = []
+        weekly: list[tuple[str, dict[str, Any]]] = []
+        credits: list[tuple[str, dict[str, Any]]] = []
+
+        for key, entry in entries:
+            kl = key.lower()
+            reset_secs = entry.get("reset_in_seconds")
+            rem_frac = entry.get("remaining_fraction")
+            rem_amt = entry.get("remaining_amount")
+            if "credit" in kl or (rem_amt is not None and rem_frac is None):
+                credits.append((key, entry))
+            elif (
+                "week" in kl
+                or "7d" in kl
+                or (isinstance(reset_secs, (int, float)) and float(reset_secs) > 86400.0)
+            ):
+                weekly.append((key, entry))
+            else:
+                hourly.append((key, entry))
+
+        family: str | None = None
+        ml = (active_model or "").lower()
+        for fam in ("gemini", "claude", "gpt"):
+            if fam in ml:
+                family = fam
+                break
+
+        def _pick(items: list[tuple[str, dict[str, Any]]]) -> tuple[str, dict[str, Any]] | None:
+            if not items:
+                return None
+            if family:
+                fam_matches = [item for item in items if family in item[0].lower()]
+                if fam_matches:
+                    items = fam_matches
+            return min(
+                items,
+                key=lambda item: float(item[1].get("remaining_fraction", 1.0))
+                if item[1].get("remaining_fraction") is not None
+                else 1.0,
+            )
+
+        def _reset_dt(entry: dict[str, Any]) -> datetime | None:
+            dt = _parse_iso(entry.get("reset_time"))
+            if dt is not None:
+                return dt
+            secs = entry.get("reset_in_seconds")
+            if isinstance(secs, (int, float)) and secs >= 0:
+                return now + timedelta(seconds=int(secs))
+            return None
+
+        primary: QuotaWindow | None = None
+        chosen_hr = _pick(hourly)
+        if chosen_hr is not None:
+            h_key, h_entry = chosen_hr
+            rem = h_entry.get("remaining_fraction")
+            used_pct = (1.0 - float(rem)) * 100.0 if rem is not None else None
+            pool_hint = (
+                h_key
+                if any(x in h_key.lower() for x in ("gemini", "claude", "gpt"))
+                else active_model
+            )
+            primary = QuotaWindow(
+                label=_short_pool_label(pool_hint),
+                used_percent=used_pct,
+                resets_at=_reset_dt(h_entry),
+            )
+
+        secondary: QuotaWindow | None = None
+        chosen_wk = _pick(weekly)
+        if chosen_wk is not None:
+            _, w_entry = chosen_wk
+            rem = w_entry.get("remaining_fraction")
+            used_pct = (1.0 - float(rem)) * 100.0 if rem is not None else None
+            secondary = QuotaWindow(
+                label="7d",
+                used_percent=used_pct,
+                resets_at=_reset_dt(w_entry),
+            )
+        elif credits:
+            _, c_entry = credits[0]
+            rem_frac = c_entry.get("remaining_fraction")
+            rem_amt = c_entry.get("remaining_amount")
+            used_pct = (1.0 - float(rem_frac)) * 100.0 if rem_frac is not None else None
+            detail = f"{int(rem_amt)} left" if rem_amt is not None else None
+            secondary = QuotaWindow(
+                label="CRD",
+                used_percent=used_pct,
+                detail_text=truncate_text(detail, 32),
+            )
+
+        return primary, secondary
+
     def ingest_event(self, payload: dict[str, Any]) -> ToolStatus:
-        """Accept AGY hook events, transcript path hints, and localhost LS handoff."""
+        """Accept AGY statusLine payloads, lifecycle hooks, and localhost LS handoff."""
         now = utc_now()
         self._last_hook_at = now
         event = str(payload.get("event") or "status_update").lower()
+
+        raw_sl = payload.get("raw_statusline")
+        if not isinstance(raw_sl, dict) and (
+            "quota" in payload or "context_window" in payload
+        ):
+            raw_sl = payload
 
         ls_addr = payload.get("ls_address")
         csrf = payload.get("csrf_token")
@@ -549,10 +669,16 @@ class AntigravityCollector:
                 self._hook_endpoint = (norm, csrf.strip())
 
         cwd_val = payload.get("cwd")
+        if not cwd_val and isinstance(raw_sl, dict):
+            ws = raw_sl.get("workspace")
+            if isinstance(ws, dict):
+                cwd_val = ws.get("current_dir") or ws.get("project_dir")
         if isinstance(cwd_val, str) and cwd_val.strip():
             self._last_cwd = Path(cwd_val.strip())
 
-        tr_val = payload.get("transcript_path")
+        tr_val = payload.get("transcript_path") or (
+            raw_sl.get("transcript_path") if isinstance(raw_sl, dict) else None
+        )
         if isinstance(tr_val, str) and tr_val.strip():
             tr_path = Path(tr_val.strip())
             try:
@@ -575,12 +701,88 @@ class AntigravityCollector:
             activity_since = None
             current_action = None
 
+        raw_model = payload.get("active_model")
+        if isinstance(raw_model, str):
+            raw_model = _humanize_ag_model(raw_model) or raw_model
+        sl_model: str | None = None
+        detail_updates: dict[str, Any] = {
+            "last_activity_at": now,
+            "current_action": current_action,
+        }
+        primary = self._status.primary_quota
+        secondary = self._status.secondary_quota
+
+        if isinstance(raw_sl, dict):
+            model_obj = raw_sl.get("model")
+            if isinstance(model_obj, dict):
+                m_disp = model_obj.get("display_name") or model_obj.get("id")
+                if isinstance(m_disp, str) and m_disp.strip():
+                    sl_model = truncate_text(_humanize_ag_model(m_disp) or m_disp, 28)
+
+            if isinstance(raw_sl.get("version"), str) and raw_sl["version"].strip():
+                detail_updates["cli_version"] = raw_sl["version"].strip()
+
+            ctx_obj = raw_sl.get("context_window")
+            if isinstance(ctx_obj, dict):
+                used_pct = ctx_obj.get("used_percentage")
+                if used_pct is not None:
+                    try:
+                        detail_updates["context_used_percent"] = float(used_pct)
+                    except (TypeError, ValueError):
+                        pass
+                cur_u = ctx_obj.get("current_usage")
+                win_size = ctx_obj.get("context_window_size")
+                tot_in = ctx_obj.get("total_input_tokens")
+                tot_out = ctx_obj.get("total_output_tokens")
+                if isinstance(tot_in, (int, float)) or isinstance(tot_out, (int, float)):
+                    detail_updates["tokens_session"] = int(tot_in or 0) + int(tot_out or 0)
+                if isinstance(cur_u, dict) and isinstance(win_size, (int, float)) and win_size > 0:
+                    cur_ctx = (
+                        int(cur_u.get("input_tokens") or 0)
+                        + int(cur_u.get("cache_creation_input_tokens") or 0)
+                        + int(cur_u.get("cache_read_input_tokens") or 0)
+                    )
+                    if cur_ctx > 0:
+                        win_txt = format_compact_tokens(int(win_size)).replace(".0", "")
+                        detail_updates["context_tokens_text"] = (
+                            f"{format_compact_tokens(cur_ctx)}/{win_txt}"
+                        )
+
+            cost_obj = raw_sl.get("cost")
+            if isinstance(cost_obj, dict) and cost_obj.get("total_usd") is not None:
+                try:
+                    detail_updates["cost_session_usd"] = round(float(cost_obj["total_usd"]), 2)
+                except (TypeError, ValueError):
+                    pass
+
+            sl_pri, sl_sec = self._extract_statusline_quotas(
+                raw_sl,
+                sl_model or raw_model or self._status.active_model,
+                now,
+            )
+            if sl_pri is not None:
+                primary = sl_pri
+            if sl_sec is not None:
+                secondary = sl_sec
+
         details, tr_model = self._enrich_details(
-            self._status.details.model_copy(
-                update={
-                    "last_activity_at": now,
-                    "current_action": current_action,
-                }
+            self._status.details.model_copy(update=detail_updates)
+        )
+        # Re-apply explicit statusline fields that transcript may lag behind on
+        re_apply: dict[str, Any] = {}
+        for k in ("context_used_percent", "context_tokens_text", "cost_session_usd", "cli_version"):
+            if k in detail_updates:
+                re_apply[k] = detail_updates[k]
+        if re_apply:
+            details = details.model_copy(update=re_apply)
+
+        src_mode = (
+            "statusline"
+            if isinstance(raw_sl, dict)
+            else (
+                "hook"
+                if self._status.source_mode in {"none", "local_rpc"}
+                else self._status.source_mode
             )
         )
 
@@ -589,13 +791,14 @@ class AntigravityCollector:
                 "connection": ConnectionState.online,
                 "activity": activity,
                 "activity_since": activity_since,
-                "active_model": truncate_text(payload.get("active_model"), 28)
+                "active_model": sl_model
+                or truncate_text(raw_model, 28)
                 or tr_model
                 or self._status.active_model,
+                "primary_quota": primary,
+                "secondary_quota": secondary,
                 "last_updated": now,
-                "source_mode": "hook"
-                if self._status.source_mode in {"none", "local_rpc"}
-                else self._status.source_mode,
+                "source_mode": src_mode,
                 "error_message": None,
                 "details": details,
             }

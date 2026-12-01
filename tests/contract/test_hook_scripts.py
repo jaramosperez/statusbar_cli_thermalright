@@ -216,3 +216,83 @@ def test_agy_hook_forwards_transcript_path_and_conversation_id(tmp_path: Path) -
     assert received[0]["event"] == "thinking_heartbeat"
     assert received[0]["conversation_id"] == "conv-abc-123"
     assert received[0]["transcript_path"] == str(tmp_path / "transcript.jsonl")
+
+
+def test_agy_statusline_hook_and_settings_installer(tmp_path: Path) -> None:
+    import http.server
+    import threading
+
+    received: list[dict[str, object]] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8")
+            received.append(json.loads(raw))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.handle_request, daemon=True)
+    thread.start()
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "statusbar.hooks.agy_hook",
+                "--event",
+                "statusline",
+                "--url",
+                f"http://127.0.0.1:{port}/api/events/antigravity",
+            ],
+            input=json.dumps(
+                {
+                    "cwd": str(tmp_path),
+                    "agent_state": "working",
+                    "model": {"display_name": "Gemini 4 Neon (High)"},
+                    "quota": {
+                        "gemini-weekly": {
+                            "remaining_fraction": 0.9,
+                            "reset_in_seconds": 500000,
+                        }
+                    },
+                }
+            ),
+            text=True,
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        assert proc.returncode == 0
+        assert proc.stdout == ""
+        thread.join(timeout=2)
+    finally:
+        server.server_close()
+
+    assert len(received) == 1
+    assert received[0]["event"] == "thinking_heartbeat"
+    assert received[0]["active_model"] == "Gemini 4 Neon (High)"
+    assert isinstance(received[0]["raw_statusline"], dict)
+
+    # Installer adds statusLine while preserving user keys and removes it cleanly
+    hooks_cfg = tmp_path / "hooks.json"
+    settings_cfg = tmp_path / "settings.json"
+    settings_cfg.write_text(json.dumps({"colorScheme": "tokyo night"}), encoding="utf-8")
+
+    install_antigravity_hooks(hooks_cfg, settings_path=settings_cfg, python_exe="python")
+    s_data = json.loads(settings_cfg.read_text(encoding="utf-8"))
+    assert s_data["colorScheme"] == "tokyo night"
+    assert s_data["statusLine"]["stack_with_default"] is True
+    expected_cmd = "python -m statusbar.hooks.agy_hook --event statusline"
+    assert s_data["statusLine"]["command"] == expected_cmd
+    assert '"' not in s_data["statusLine"]["command"]
+
+    uninstall_antigravity_hooks(hooks_cfg, settings_path=settings_cfg)
+    s_after = json.loads(settings_cfg.read_text(encoding="utf-8"))
+    assert s_after["colorScheme"] == "tokyo night"
+    assert "statusLine" not in s_after
