@@ -334,6 +334,11 @@ def inspect_claude_jsonl_usage(
     return summary
 
 
+def _fit_context_window(limit: int, used_tokens: int) -> int:
+    """Grow an inferred window to 1M when usage already exceeds it (only possible there)."""
+    return 1_000_000 if used_tokens > limit else limit
+
+
 def _infer_ag_context_limit(model_name: str | None) -> int:
     """Infer context window limit (in tokens) from an AGY model identifier/label."""
     low = (model_name or "").lower()
@@ -479,7 +484,7 @@ def inspect_antigravity_transcript_usage(
             if session_tok > 0:
                 result["tokens_session"] = session_tok
             if ctx_tok > 0:
-                ctx_limit = _infer_ag_context_limit(model_slug)
+                ctx_limit = _fit_context_window(_infer_ag_context_limit(model_slug), ctx_tok)
                 result["context_used_percent"] = round(
                     min(100.0, (ctx_tok / float(ctx_limit)) * 100.0), 2
                 )
@@ -635,7 +640,9 @@ def inspect_claude_latest_session(
                     ctx_tok = in_tok + cc_tok + cr_tok
                     if ctx_tok > 0:
                         raw_m = str(msg.get("model") or info.get("active_model") or "").lower()
-                        win = 1_000_000 if "1m" in raw_m else 200_000
+                        win = _fit_context_window(
+                            1_000_000 if "1m" in raw_m else 200_000, ctx_tok
+                        )
                         info["context_used_percent"] = round(
                             min(100.0, (ctx_tok / float(win)) * 100.0), 2
                         )

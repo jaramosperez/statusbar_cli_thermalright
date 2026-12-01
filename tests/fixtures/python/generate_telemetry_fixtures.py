@@ -71,7 +71,43 @@ TREES = [
         ),
         n("GPU Core", "33 °C"),
     ),
-    {"Text": 5, "Children": "nope", "Value": 3},
+    {
+        "Text": "Sensor",
+        "Children": [
+            {
+                "Text": "AMD Ryzen 9 7950X",
+                "ImageURL": "images_icon/cpu.png",
+                "Children": [
+                    {
+                        "Text": "Temperatures",
+                        "Children": [
+                            {"Text": "CCD1 (Tdie)", "Value": "65.0 °C", "Type": "Temperature"},
+                            {
+                                "Text": "Core (Tctl/Tdie)",
+                                "Value": "71.25 °C",
+                                "SensorId": "/amdcpu/0/temperature/2",
+                            },
+                        ],
+                    }
+                ],
+            },
+            {
+                "Text": "AMD Radeon RX 7900 XTX",
+                "ImageURL": "images_icon/ati.png",
+                "Children": [
+                    {
+                        "Text": "Temperatures",
+                        "Children": [
+                            {"Text": "GPU Hot Spot", "Value": "80 °C", "SensorId": "/gpu-amd/0/t/1"}
+                        ],
+                    },
+                    {"Text": "Load", "Children": [{"Text": "GPU Core", "Value": "33 %"}]},
+                ],
+            },
+        ],
+    },
+    n("Xeon W", None, n("Temperatures", None, n("Package", "55 °C"))),
+    {"Text": 5, "Children": "nope", "Value": 3, "ImageURL": 7},
     {},
 ]
 

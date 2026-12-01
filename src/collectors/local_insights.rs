@@ -587,11 +587,14 @@ pub fn inspect_claude_latest_session(claude_dir: Option<&Path>) -> ClaudeLatestS
                             .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))
                             .or_else(|| info.active_model.clone())
                             .unwrap_or_default();
-                        let win: u64 = if raw_m.to_lowercase().contains("1m") {
-                            1_000_000
-                        } else {
-                            200_000
-                        };
+                        let win = fit_context_window(
+                            if raw_m.to_lowercase().contains("1m") {
+                                1_000_000
+                            } else {
+                                200_000
+                            },
+                            ctx_tok,
+                        );
                         let pct = ((ctx_tok as f64 / win as f64) * 100.0).min(100.0);
                         info.context_used_percent = Some((pct * 100.0).round() / 100.0);
                         let win_txt = format_compact_tokens(Some(win)).replace(".0", "");
@@ -800,6 +803,16 @@ pub struct AgTranscriptSummary {
     pub active_model: Option<String>,
 }
 
+/// Grow an inferred context window to 1M when usage already exceeds it (only possible
+/// there): JSONL/transcript model ids do not say whether the 1M window is on.
+pub fn fit_context_window(limit: u64, used_tokens: u64) -> u64 {
+    if used_tokens > limit {
+        1_000_000
+    } else {
+        limit
+    }
+}
+
 fn infer_ag_ctx_limit(model_name: Option<&str>) -> u64 {
     let low = model_name.unwrap_or("").to_ascii_lowercase();
     if ["claude", "opus", "sonnet", "haiku"]
@@ -935,7 +948,10 @@ pub fn inspect_antigravity_transcript_usage(
             summary.tokens_session = Some(parsed.session_tokens as u64);
         }
         if parsed.last_ctx_tokens > 0 {
-            let limit = infer_ag_ctx_limit(parsed.last_model.as_deref());
+            let limit = fit_context_window(
+                infer_ag_ctx_limit(parsed.last_model.as_deref()),
+                parsed.last_ctx_tokens as u64,
+            );
             let pct = (parsed.last_ctx_tokens as f64 / limit as f64 * 100.0).min(100.0);
             summary.context_used_percent = Some(round2(pct));
             let lim_txt = format_compact_tokens(Some(limit)).replace(".0", "");

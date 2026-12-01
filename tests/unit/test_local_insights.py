@@ -231,3 +231,21 @@ def test_inspect_claude_latest_session_tail_scan(tmp_path: Path) -> None:
     assert info["context_used_percent"] == 50.0
     assert info["context_tokens_text"] == "100.0K/200K"
     assert info["tokens_session"] == 100_500
+
+
+def test_claude_context_window_grows_to_1m_when_usage_exceeds_200k(tmp_path: Path) -> None:
+    proj = tmp_path / ".claude" / "projects" / "repo-b"
+    proj.mkdir(parents=True)
+    rec = {
+        "type": "assistant",
+        "cwd": str(tmp_path),
+        "message": {
+            "model": "claude-sonnet-5-5",
+            "usage": {"input_tokens": 10, "cache_read_input_tokens": 289_990, "output_tokens": 5},
+        },
+    }
+    (proj / "s.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
+
+    info = inspect_claude_latest_session(tmp_path / ".claude", ttl_sec=0.0)
+    assert info["context_tokens_text"] == "290.0K/1M"
+    assert info["context_used_percent"] == 29.0

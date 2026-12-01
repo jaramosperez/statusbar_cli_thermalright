@@ -48,7 +48,15 @@ pub fn walk_lhm_tree(node: &Value, found: &mut LhmSensors, context: &str) {
         Some(v) if crate::collectors::local_insights::is_truthy(v) => v.to_string(),
         _ => String::new(),
     };
-    let ctx = format!("{context} {text}").trim().to_lowercase();
+    // LHM names AMD/Intel CPUs by model ("AMD Ryzen 9 7950X"), so "cpu" may be missing
+    // from the label; the icon URL, sensor id and model family give it away.
+    let hints: Vec<&str> = ["ImageURL", "HardwareId", "SensorId", "Type"]
+        .iter()
+        .filter_map(|k| node.get(*k).and_then(Value::as_str))
+        .collect();
+    let ctx = format!("{context} {text} {}", hints.join(" "))
+        .trim()
+        .to_lowercase();
 
     if let Some(val) = node.get("Value").and_then(Value::as_str) {
         if ctx.contains("temperature") || val.to_lowercase().contains("°c") {
@@ -56,7 +64,10 @@ pub fn walk_lhm_tree(node: &Value, found: &mut LhmSensors, context: &str) {
                 let cpu_pref = ctx.contains("package") || ctx.contains("tctl");
                 let is_gpu =
                     ctx.contains("gpu") || ctx.contains("nvidia") || ctx.contains("radeon");
-                if ctx.contains("cpu") && (cpu_pref || found.cpu_temp_c.is_none()) {
+                let is_cpu = ["cpu", "ryzen", "threadripper", "epyc", "xeon", "athlon"]
+                    .iter()
+                    .any(|h| ctx.contains(h));
+                if is_cpu && (cpu_pref || found.cpu_temp_c.is_none()) {
                     found.cpu_temp_c = Some(temp);
                 } else if is_gpu
                     && (ctx.contains("core")
