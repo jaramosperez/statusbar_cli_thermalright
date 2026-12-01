@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
+from urllib.parse import urlsplit
 
 from fastapi import Body, FastAPI, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from statusbar.models import EventPayload, SimulationState, ToolId
 
@@ -26,9 +29,66 @@ _FALLBACK_INDEX = """<!DOCTYPE html>
 </html>"""
 
 
+LOCAL_HOSTNAMES = frozenset({"127.0.0.1", "localhost", "::1"})
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _hostname(netloc: str) -> str | None:
+    """Return the lowercase hostname of a ``host[:port]`` value (IPv6-aware)."""
+    try:
+        return urlsplit(f"//{netloc}").hostname
+    except ValueError:
+        return None
+
+
+class LocalOnlyMiddleware:
+    """Reject requests that did not originate from this localhost origin.
+
+    - Host header must name a local hostname. Blocks DNS rebinding, where an
+      attacker domain resolves to 127.0.0.1 but the browser keeps its Host.
+    - State-changing requests carrying an ``Origin`` must be same-origin
+      (exact scheme/host/port). Blocks cross-site form/fetch CSRF, including
+      from other local ports. Requests without ``Origin`` (hook scripts using
+      urllib, curl) are allowed: browsers always send it on cross-origin writes.
+    """
+
+    def __init__(self, app: ASGIApp, allowed_hosts: Iterable[str] = LOCAL_HOSTNAMES) -> None:
+        self.app = app
+        self.allowed_hosts = frozenset(h.lower().strip("[]") for h in allowed_hosts)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] not in {"http", "websocket"}:
+            await self.app(scope, receive, send)
+            return
+        headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"]}
+        host = headers.get("host", "")
+        if _hostname(host) not in self.allowed_hosts:
+            await PlainTextResponse("Invalid host header", status_code=400)(scope, receive, send)
+            return
+        method = scope.get("method", "GET").upper()
+        origin = headers.get("origin")
+        if origin is not None and method not in _SAFE_METHODS:
+            parts = urlsplit(origin) if origin != "null" else None
+            same_origin = (
+                parts is not None
+                and parts.scheme in {"http", "https"}
+                and parts.netloc.lower() == host.lower()
+            )
+            if not same_origin:
+                await PlainTextResponse("Cross-origin request rejected", status_code=403)(
+                    scope, receive, send
+                )
+                return
+        await self.app(scope, receive, send)
+
+
 def create_app(engine: StatusbarEngine) -> FastAPI:
     """Create the localhost FastAPI app backed by StatusbarEngine."""
     app = FastAPI(title="Statusbar Local Control Studio", docs_url=None, redoc_url=None)
+    app.add_middleware(
+        LocalOnlyMiddleware,
+        allowed_hosts=LOCAL_HOSTNAMES | {engine.get_profile().bind_host},
+    )
 
     @app.get("/", response_class=HTMLResponse)
     def get_index() -> HTMLResponse:

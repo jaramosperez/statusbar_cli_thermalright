@@ -174,3 +174,16 @@ Returns `TransportHealth` and per-collector diagnostic status.
 - `error_message`: degradation reported by the collector itself (auth failure, missing credentials, HTTP errors).
 - `poll_error` / `poll_error_at`: unexpected exception raised by the last poll; cleared on the next successful poll.
 - All error strings are truncated and pass through secret redaction (bearer tokens, `key=value` secrets, JWTs, vendor API keys). `log_file` is `null` when file logging is disabled.
+
+---
+
+## 5. Request Origin Policy
+
+All endpoints are served through `LocalOnlyMiddleware`:
+
+| Check | Rule | Rejection |
+|-------|------|-----------|
+| `Host` header | Hostname must be `127.0.0.1`, `localhost`, `::1` or the profile `bind_host` (any port). Blocks DNS rebinding. | `400 Invalid host header` |
+| `Origin` on `POST`/`PATCH`/`PUT`/`DELETE` | If present, must be exactly the same origin as `Host` (scheme `http(s)`, same host and port). `Origin: null` and other local ports are rejected. Blocks cross-site CSRF. | `403 Cross-origin request rejected` |
+| No `Origin` | Allowed. Hook scripts (`urllib`) and CLI tools do not send it; browsers always do on cross-origin writes. | — |
+| Body content type | JSON bodies require `Content-Type: application/json`, so `<form enctype="text/plain">` cannot submit events. | `422` |

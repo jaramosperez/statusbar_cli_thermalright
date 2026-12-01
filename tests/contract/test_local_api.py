@@ -14,7 +14,7 @@ from statusbar.transports.preview_server import create_app
 
 def test_local_api_canvas_frame_state_profile_and_health(tmp_path: Path) -> None:
     engine = StatusbarEngine(profile_path=tmp_path / "profile.json")
-    client = TestClient(create_app(engine))
+    client = TestClient(create_app(engine), base_url="http://127.0.0.1:18480")
 
     canvas = client.get("/canvas")
     assert canvas.status_code == 200

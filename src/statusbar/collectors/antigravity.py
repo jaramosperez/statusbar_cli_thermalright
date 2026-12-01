@@ -229,7 +229,8 @@ class AntigravityCollector:
         discovery_fn: Callable[[], tuple[str, str] | None] | None = None,
         home_dir: Path | None = None,
     ) -> None:
-        self._ls_address = ls_address
+        # Never keep a non-localhost address: the CSRF token would be sent to it.
+        self._ls_address = _normalize_base_url(ls_address) if ls_address else None
         self._csrf_token = csrf_token
         self._client = http_client
         self._discovery_fn = discovery_fn or (lambda: _discover_antigravity_ls(home_dir))
@@ -261,15 +262,12 @@ class AntigravityCollector:
         """Return sanitized localhost URL of the active endpoint without CSRF token."""
         ep = self._cached_endpoint or self._hook_endpoint
         if ep is not None:
-            return _normalize_base_url(ep[0]) or ep[0]
-        if self._ls_address:
-            return _normalize_base_url(self._ls_address) or self._ls_address
-        return None
+            return _normalize_base_url(ep[0])
+        return self._ls_address
 
     def _resolve_endpoint(self) -> tuple[str, str] | None:
         if self._ls_address and self._csrf_token:
-            base = _normalize_base_url(self._ls_address) or self._ls_address
-            self._cached_endpoint = (base, self._csrf_token)
+            self._cached_endpoint = (self._ls_address, self._csrf_token)
             return self._cached_endpoint
         if self._hook_endpoint is not None:
             return self._hook_endpoint
