@@ -31,15 +31,11 @@ fn command_of(v: &Value) -> String {
     }
 }
 
-/// `"<exe>" hook <tool> --event <event>` (quoted only when the path has spaces).
+/// `"<exe>" hook <tool> --event <event>`.
 pub fn hook_command(exe: &Path, tool: &str, event: &str) -> String {
-    let exe = exe.to_string_lossy();
-    let quoted = if exe.contains(' ') {
-        format!("\"{exe}\"")
-    } else {
-        exe.into_owned()
-    };
-    format!("{quoted} hook {tool} --event {event}")
+    // Always quoted, like the Python installer: on Windows Claude Code runs hooks
+    // through Git Bash, which strips the backslashes of an unquoted `C:\...` path.
+    format!("\"{}\" hook {tool} --event {event}", exe.to_string_lossy())
 }
 
 /// Current executable, used as the hook command target.
@@ -292,6 +288,16 @@ pub fn uninstall_all_hooks() -> Vec<(&'static str, std::io::Result<PathBuf>)> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn windows_paths_are_always_quoted_for_git_bash() {
+        // Unquoted, bash turns `C:\Users\me\statusbar.exe` into `C:Usersmestatusbar.exe`.
+        let cmd = hook_command(Path::new(r"C:\Users\me\statusbar.exe"), "claude", "stop");
+        assert_eq!(
+            cmd,
+            r#""C:\Users\me\statusbar.exe" hook claude --event stop"#
+        );
+        assert!(is_statusbar_command(&cmd));
+    }
     fn read(p: &Path) -> Value {
         serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
     }
@@ -367,7 +373,7 @@ mod tests {
         assert_eq!(read(&settings)["statusLine"]["command"], "mine");
         assert_eq!(
             read(&hooks)[AGY_HOOK_KEY]["PostToolUse"][0]["hooks"][0]["command"],
-            "sb hook agy --event PostToolUse"
+            "\"sb\" hook agy --event PostToolUse"
         );
         uninstall_antigravity_hooks(Some(&hooks), Some(&settings)).unwrap();
         assert!(read(&hooks).get(AGY_HOOK_KEY).is_none());
@@ -384,7 +390,7 @@ mod tests {
         assert_eq!(v["version"], 1);
         assert_eq!(
             v["hooks"]["stop"],
-            json!([{"command": "sb hook cursor --event stop"}])
+            json!([{"command": "\"sb\" hook cursor --event stop"}])
         );
         uninstall_cursor_hooks(Some(&path)).unwrap();
         assert_eq!(read(&path)["hooks"]["beforeSubmitPrompt"], json!([]));
