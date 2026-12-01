@@ -23,6 +23,8 @@ from PIL import Image, ImageChops
 
 FIXED_AWARE = datetime(2026, 11, 30, 15, 7, 42, tzinfo=UTC)
 DIFF_LEVEL = 40
+# Sparkline bars of the terminal single-tool HUD (x0, y0, x1, y1), no text inside.
+BAND_REGION = (44, 386, 353, 419)
 
 
 class _FrozenDatetime(datetime):
@@ -37,6 +39,9 @@ def _freeze_python_clock() -> None:
     for name, mod in list(sys.modules.items()):
         if name.startswith("statusbar.renderer.layouts") and hasattr(mod, "datetime"):
             mod.datetime = _FrozenDatetime
+
+
+BUSY_HOUR = [0, 0, 2000, 0, 0, 15000, 40000, 9000, 0, 0, 120000, 30000]
 
 
 def _tool_scenarios() -> dict[str, dict]:
@@ -80,6 +85,8 @@ def _tool_scenarios() -> dict[str, dict]:
         tokens_today=9_870_000,
         cost_session_usd=1.5,
         cost_today_usd=12.75,
+        activity_buckets=BUSY_HOUR,
+        cost_last_hour_usd=4.1,
     )
     return {
         "all_default": {tid: ToolStatus.default_for(tid) for tid in ToolId},
@@ -126,13 +133,23 @@ def _tool_scenarios() -> dict[str, dict]:
                 secondary_quota=q("WEEKLY", 3.0, reset=False, detail="fresh"),
             ),
         },
+        "idle_quiet_hour": {
+            ToolId.claude_code: st(
+                ToolId.claude_code,
+                connection=ConnectionState.online,
+                primary_quota=q("5H", 20.0),
+                details=ToolDetails(activity_buckets=[0] * 12, cost_last_hour_usd=0.0),
+            ),
+        },
         "idle_online_cached": {
             ToolId.claude_code: st(
                 ToolId.claude_code,
                 connection=ConnectionState.stale,
                 primary_quota=q("5H", 0.5),
                 secondary_quota=q("XYZW", 80.0, reset=False, detail="custom"),
-                details=ToolDetails(tokens_session=5),
+                details=ToolDetails(
+                    tokens_session=5, activity_buckets=BUSY_HOUR, cost_last_hour_usd=4.1
+                ),
             ),
             ToolId.cursor: st(
                 ToolId.cursor,
@@ -221,6 +238,12 @@ def compare(out: Path) -> list[tuple[float, str]]:
         side.paste(Image.merge("RGB", (mask, black, black)), (2 * a.width + 20, 0))
         side.save(out / "side" / py_png.name)
         rows.append((pct, py_png.stem))
+        if py_png.stem.endswith(("__auto", "__multi")):
+            # The terminal activity band holds no text, so it must match almost exactly:
+            # a missing or misplaced sparkline is ~1% of the frame and would hide in `pct`.
+            band = mask.crop(BAND_REGION)
+            band_pct = 100.0 * band.histogram()[255] / (band.width * band.height)
+            rows.append((band_pct, f"{py_png.stem} [band]"))
     return sorted(rows, reverse=True)
 
 

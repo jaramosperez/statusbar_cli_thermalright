@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Local, Timelike, Utc};
 use image::{Rgb, RgbImage};
 
 use crate::collectors::local_insights::{format_compact_tokens, format_countdown};
@@ -18,6 +18,9 @@ use crate::renderer::pixels::{
 
 /// Lowest y the optional ecosystem rows (P/Sk/MCP, TOK, USD) may use.
 const ECO_BOTTOM: i32 = 422;
+/// Last-hour activity band (sparkline + burn rate) above the status-line divider.
+const BAND_TOP: i32 = 384;
+const BAND_BARS_H: u64 = 28;
 
 const IDLE_QUOTES: [(&str, &str); 3] = [
     ("Make it work, make it right, make it fast.", "Kent Beck"),
@@ -259,8 +262,16 @@ fn render_single_hud(
         true,
         pal.muted,
     );
-    if pipe2_x + 14 < 468 - clk_w - 8 {
-        draw_hline(&mut img, pipe2_x + 12, 468 - clk_w - 8, 17, pal.divider);
+    let clock_x = 468 - clk_w;
+    // Heartbeat: on every other wall-clock second, so it also ticks at idle fps.
+    let beat = if now.second().is_multiple_of(2) {
+        pal.bar_green
+    } else {
+        pal.divider
+    };
+    fill_rect(&mut img, clock_x - 9, 13, clock_x - 6, 16, beat);
+    if pipe2_x + 14 < clock_x - 14 {
+        draw_hline(&mut img, pipe2_x + 12, clock_x - 14, 17, pal.divider);
     }
 
     // 2. ENV row
@@ -548,11 +559,13 @@ fn render_single_hud(
     .iter()
     .any(Option::is_some);
 
-    if (!eco_parts.is_empty() || has_tokens || has_usd) && y + 24 <= ECO_BOTTOM {
+    let has_band = details.activity_buckets.is_some();
+    let eco_bottom = if has_band { BAND_TOP - 4 } else { ECO_BOTTOM };
+    if (!eco_parts.is_empty() || has_tokens || has_usd) && y + 24 <= eco_bottom {
         draw_hline(&mut img, 12, 468, y, pal.divider);
         y += 6;
 
-        if !eco_parts.is_empty() && y + 20 <= ECO_BOTTOM {
+        if !eco_parts.is_empty() && y + 20 <= eco_bottom {
             fill_rect(&mut img, 14, y + 5, 22, y + 13, pal.purple);
             fonts.draw_text_clipped(
                 &mut img,
@@ -567,7 +580,7 @@ fn render_single_hud(
             y += 24;
         }
 
-        if has_tokens && y + 22 <= ECO_BOTTOM {
+        if has_tokens && y + 22 <= eco_bottom {
             fonts.draw_text(&mut img, 12, y, "TOK:", 18.0, true, pal.bar_green);
             let mut tp = Vec::new();
             if details.tokens_session.unwrap_or(0) > 0 {
@@ -592,7 +605,7 @@ fn render_single_hud(
             y += 26;
         }
 
-        if has_usd && y + 22 <= ECO_BOTTOM {
+        if has_usd && y + 22 <= eco_bottom {
             fonts.draw_text(&mut img, 12, y, "USD:", 18.0, true, pal.secondary);
             let mut cp = Vec::new();
             if let Some(v) = details.cost_session_usd {
@@ -615,6 +628,10 @@ fn render_single_hud(
                 468 - 60,
             );
         }
+    }
+
+    if has_band {
+        draw_activity_band(&mut img, fonts, details, pal);
     }
 
     // 8. Anchored Bottom: PC Telemetry
@@ -1050,4 +1067,43 @@ fn render_multi_cli(
     );
 
     img
+}
+
+/// `1h ▁▂▅█▇▃  $X.XX/h`: tokens per 5 min over the last hour, oldest first.
+fn draw_activity_band(
+    img: &mut RgbImage,
+    fonts: &FontEngine,
+    details: &crate::models::ToolDetails,
+    pal: &TerminalPalette,
+) {
+    let all = details.activity_buckets.as_deref().unwrap_or(&[]);
+    let buckets = &all[all.len().saturating_sub(12)..];
+    fonts.draw_text(img, 12, BAND_TOP + 8, "1h", 16.0, true, pal.muted);
+    let base_y = BAND_TOP + 34;
+    draw_hline(img, 44, 44 + 12 * 26 - 4 - 1, base_y, pal.divider);
+    let peak = buckets.iter().copied().max().unwrap_or(0);
+    for (i, &v) in buckets.iter().enumerate() {
+        if v == 0 || peak == 0 {
+            continue;
+        }
+        let h = ((BAND_BARS_H * v + peak / 2) / peak).max(1) as i32;
+        let x = 44 + i as i32 * 26;
+        let color = if i == buckets.len() - 1 {
+            pal.bar_green
+        } else {
+            pal.bar_green_dim
+        };
+        fill_rect(img, x, base_y - h, x + 21, base_y - 1, color);
+    }
+    let rate = format!("${:.2}/h", details.cost_last_hour_usd.unwrap_or(0.0));
+    let rate_w = fonts.measure_text(&rate, 16.0, true);
+    fonts.draw_text(
+        img,
+        468 - rate_w,
+        BAND_TOP + 8,
+        &rate,
+        16.0,
+        true,
+        pal.gold_label,
+    );
 }

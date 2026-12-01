@@ -420,3 +420,34 @@ def test_auto_adaptive_single_focus_and_deep_hud() -> None:
     )
     assert clean_multi.size == (480, 480)
     assert clean_agy_hud.size == (480, 480)
+
+
+def test_activity_band_only_drawn_when_buckets_exist() -> None:
+    from statusbar.models import TerminalViewMode, ToolDetails
+
+    renderer = CanvasRenderer()
+    profile = DashboardProfile(
+        layout=LayoutMode.terminal,
+        terminal_view=TerminalViewMode.detail,
+        enabled_tools=[ToolId.claude_code],
+        theme=ThemeMode.dark,
+    )
+    telemetry = SystemTelemetry()
+    base = _sample_tools()
+
+    def render(details: ToolDetails):
+        tools = dict(base)
+        tools[ToolId.claude_code] = base[ToolId.claude_code].model_copy(update={"details": details})
+        return renderer.render(tools, telemetry, profile, anim_tick=0)
+
+    band_box = (44, 386, 352, 419)
+    no_band = render(ToolDetails()).crop(band_box)
+    bg = no_band.getpixel((0, 0))
+    assert all(px == bg for px in no_band.getdata())
+
+    quiet = render(ToolDetails(activity_buckets=[0] * 12, cost_last_hour_usd=0.0)).crop(band_box)
+    busy = render(
+        ToolDetails(activity_buckets=[0] * 10 + [500, 2000], cost_last_hour_usd=1.5)
+    ).crop(band_box)
+    assert list(quiet.getdata()) != list(no_band.getdata())  # baseline drawn
+    assert list(busy.getdata()) != list(quiet.getdata())  # bars drawn
