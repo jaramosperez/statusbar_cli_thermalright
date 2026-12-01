@@ -249,3 +249,22 @@ def test_claude_context_window_grows_to_1m_when_usage_exceeds_200k(tmp_path: Pat
     info = inspect_claude_latest_session(tmp_path / ".claude", ttl_sec=0.0)
     assert info["context_tokens_text"] == "290.0K/1M"
     assert info["context_used_percent"] == 29.0
+
+
+def test_claude_context_window_stays_1m_after_compact(tmp_path: Path) -> None:
+    proj = tmp_path / ".claude" / "projects" / "repo-c"
+    proj.mkdir(parents=True)
+
+    def rec(ctx: int) -> str:
+        msg = {"model": "claude-sonnet-5-5", "usage": {"cache_read_input_tokens": ctx}}
+        return json.dumps({"type": "assistant", "cwd": str(tmp_path), "message": msg})
+
+    # 350K before /compact, then far more than the 64 KB tail window of filler,
+    # then 120K after compact: the window must stay 1M.
+    filler = "\n".join(json.dumps({"type": "user", "pad": "x" * 1000}) for _ in range(100))
+    lines = [rec(350_000), filler, rec(120_000)]
+    (proj / "s.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    info = inspect_claude_latest_session(tmp_path / ".claude", ttl_sec=0.0)
+    assert info["context_tokens_text"] == "120.0K/1M"
+    assert info["context_used_percent"] == 12.0

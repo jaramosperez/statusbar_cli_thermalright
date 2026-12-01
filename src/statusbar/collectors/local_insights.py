@@ -551,6 +551,50 @@ def _humanize_model_slug(model_slug: str | None) -> str | None:
     return " ".join(out)
 
 
+# Per transcript: (bytes already scanned, largest context any assistant turn reported).
+_SESSION_PEAK_CACHE: dict[str, tuple[int, int]] = {}
+
+
+def _session_peak_context(path: Path, size: int) -> int:
+    """Largest context (input + cache tokens) ever used in a session transcript.
+
+    Scans only the bytes appended since the previous call (complete lines), so a long
+    session is read once.
+    """
+    key = str(path)
+    offset, peak = _SESSION_PEAK_CACHE.get(key, (0, 0))
+    if size < offset:
+        offset, peak = 0, 0
+    if size > offset:
+        try:
+            with path.open("rb") as handle:
+                handle.seek(offset)
+                buf = handle.read(size - offset)
+        except OSError:
+            buf = b""
+        end = buf.rfind(b"\n") + 1
+        for raw in buf[:end].decode("utf-8", errors="ignore").splitlines():
+            if '"usage"' not in raw:
+                continue
+            try:
+                rec = json.loads(raw)
+            except ValueError:
+                continue
+            msg = rec.get("message") if isinstance(rec, dict) else None
+            usage = msg.get("usage") if isinstance(msg, dict) else None
+            if isinstance(usage, dict):
+                total = 0
+                for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
+                    try:
+                        total += max(0, int(usage.get(k) or 0))
+                    except (TypeError, ValueError):
+                        pass
+                peak = max(peak, total)
+        offset += end
+    _SESSION_PEAK_CACHE[key] = (offset, peak)
+    return peak
+
+
 def inspect_claude_latest_session(
     claude_dir: Path | None = None,
     *,
@@ -640,8 +684,14 @@ def inspect_claude_latest_session(
                     ctx_tok = in_tok + cc_tok + cr_tok
                     if ctx_tok > 0:
                         raw_m = str(msg.get("model") or info.get("active_model") or "").lower()
+                        # A session that ever went past 200K has a 1M window, even after
+                        # /compact brought usage back down.
                         win = _fit_context_window(
-                            1_000_000 if "1m" in raw_m else 200_000, ctx_tok
+                            1_000_000 if "1m" in raw_m else 200_000,
+                            max(
+                                ctx_tok,
+                                _session_peak_context(latest_path, int(latest_st.st_size)),
+                            ),
                         )
                         info["context_used_percent"] = round(
                             min(100.0, (ctx_tok / float(win)) * 100.0), 2

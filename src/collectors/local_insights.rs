@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Datelike, TimeZone, Utc};
@@ -485,6 +485,54 @@ pub struct ClaudeLatestSession {
     pub tokens_session: Option<u64>,
 }
 
+/// Per transcript: bytes already scanned and the largest context (input + cache tokens)
+/// any assistant turn reported.
+static SESSION_PEAK_CACHE: LazyLock<Mutex<HashMap<PathBuf, (u64, u64)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Largest context ever used in a session transcript. Scans only the bytes appended
+/// since the previous call (complete lines), so a long session is read once.
+pub fn session_peak_context(path: &Path, size: u64) -> u64 {
+    let mut cache = SESSION_PEAK_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut offset, mut peak) = cache.get(path).copied().unwrap_or((0, 0));
+    if size < offset {
+        (offset, peak) = (0, 0);
+    }
+    if size > offset {
+        if let Ok(mut f) = File::open(path) {
+            let mut buf = Vec::new();
+            if f.seek(SeekFrom::Start(offset)).is_ok()
+                && f.take(size - offset).read_to_end(&mut buf).is_ok()
+            {
+                let end = buf.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+                for line in String::from_utf8_lossy(&buf[..end]).lines() {
+                    if !line.contains("\"usage\"") {
+                        continue;
+                    }
+                    let Ok(rec) = serde_json::from_str::<Value>(line.trim()) else {
+                        continue;
+                    };
+                    if let Some(u) = rec
+                        .get("message")
+                        .and_then(|m| m.get("usage"))
+                        .and_then(Value::as_object)
+                    {
+                        let tok = |k: &str| u.get(k).and_then(json_int).unwrap_or(0).max(0) as u64;
+                        peak = peak.max(
+                            tok("input_tokens")
+                                + tok("cache_creation_input_tokens")
+                                + tok("cache_read_input_tokens"),
+                        );
+                    }
+                }
+                offset += end as u64;
+            }
+        }
+    }
+    cache.insert(path.to_path_buf(), (offset, peak));
+    peak
+}
+
 pub fn inspect_claude_latest_session(claude_dir: Option<&Path>) -> ClaudeLatestSession {
     let root = claude_dir
         .map(Path::to_path_buf)
@@ -587,13 +635,15 @@ pub fn inspect_claude_latest_session(claude_dir: Option<&Path>) -> ClaudeLatestS
                             .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))
                             .or_else(|| info.active_model.clone())
                             .unwrap_or_default();
+                        // A session that ever went past 200K has a 1M window, even after
+                        // /compact brought usage back down.
                         let win = fit_context_window(
                             if raw_m.to_lowercase().contains("1m") {
                                 1_000_000
                             } else {
                                 200_000
                             },
-                            ctx_tok,
+                            ctx_tok.max(session_peak_context(&latest_path, size)),
                         );
                         let pct = ((ctx_tok as f64 / win as f64) * 100.0).min(100.0);
                         info.context_used_percent = Some((pct * 100.0).round() / 100.0);
@@ -1094,4 +1144,34 @@ pub fn extract_semver_token(text: &str) -> Option<String> {
     RE.get_or_init(|| regex::Regex::new(r"\d+\.\d+\.\d+\S*").expect("valid regex"))
         .find(text)
         .map(|m| m.as_str().to_string())
+}
+
+#[cfg(test)]
+mod session_peak_tests {
+    use super::inspect_claude_latest_session;
+    use serde_json::json;
+
+    fn rec(ctx: u64, cwd: &str) -> String {
+        json!({"type": "assistant", "cwd": cwd, "message": {
+            "model": "claude-sonnet-5-5", "usage": {"cache_read_input_tokens": ctx}}})
+        .to_string()
+    }
+
+    #[test]
+    fn window_stays_1m_after_compact() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().join(".claude/projects/repo-c");
+        std::fs::create_dir_all(&proj).unwrap();
+        let cwd = tmp.path().to_string_lossy();
+        // 350K before /compact, filler past the 64 KB tail window, then 120K.
+        let pad = json!({"type": "user", "pad": "x".repeat(1000)}).to_string();
+        let mut lines = vec![rec(350_000, &cwd)];
+        lines.extend(std::iter::repeat_n(pad, 100));
+        lines.push(rec(120_000, &cwd));
+        std::fs::write(proj.join("s.jsonl"), lines.join("\n") + "\n").unwrap();
+
+        let info = inspect_claude_latest_session(Some(&tmp.path().join(".claude")));
+        assert_eq!(info.context_tokens_text.as_deref(), Some("120.0K/1M"));
+        assert_eq!(info.context_used_percent, Some(12.0));
+    }
 }
