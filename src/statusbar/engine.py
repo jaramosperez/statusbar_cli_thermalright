@@ -114,9 +114,7 @@ class StatusbarEngine:
         )
         self._preview_window_factory = preview_window_factory or PreviewWindow
 
-        self._tools: dict[ToolId, ToolStatus] = {
-            tid: ToolStatus.default_for(tid) for tid in ToolId
-        }
+        self._tools: dict[ToolId, ToolStatus] = {tid: ToolStatus.default_for(tid) for tid in ToolId}
         if collectors is None or state_cache_path is not None:
             cached = load_cached_tools(self._state_cache_path)
             for tid, cached_st in cached.items():
@@ -168,9 +166,7 @@ class StatusbarEngine:
         # stalls the fast local ones (Antigravity RPC, telemetry).
         threads: list[threading.Thread] = []
         for tid in self._collectors:
-            interval = (
-                self._fast_poll_sec if tid == ToolId.antigravity else self._slow_poll_sec
-            )
+            interval = self._fast_poll_sec if tid == ToolId.antigravity else self._slow_poll_sec
             threads.append(
                 threading.Thread(
                     target=self._poll_loop,

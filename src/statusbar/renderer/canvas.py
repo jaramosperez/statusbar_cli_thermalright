@@ -24,8 +24,7 @@ class LayoutStrategy(Protocol):
         profile: DashboardProfile,
         anim_tick: int,
         icons: IconCache,
-    ) -> Image.Image:
-        ...
+    ) -> Image.Image: ...
 
 
 class CanvasRenderer:

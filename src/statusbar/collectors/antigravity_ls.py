@@ -126,11 +126,7 @@ def discover_antigravity_ls(home_dir: Path | None = None) -> tuple[str, str] | N
     try:
         for proc in psutil.process_iter(["name", "cmdline"]):
             name = (proc.info.get("name") or "").lower()
-            if (
-                "language_server" not in name
-                and "antigravity" not in name
-                and "agy" not in name
-            ):
+            if "language_server" not in name and "antigravity" not in name and "agy" not in name:
                 continue
             cmdline_parts = proc.info.get("cmdline") or []
             cmdline = " ".join(cmdline_parts)

@@ -130,9 +130,7 @@ def save_cached_tools(
         )
         if not has_useful_data:
             continue
-        payload[tid.value] = _sanitize_for_cache(status, force_stale=False).model_dump(
-            mode="json"
-        )
+        payload[tid.value] = _sanitize_for_cache(status, force_stale=False).model_dump(mode="json")
 
     tmp_path = target.with_suffix(".json.tmp")
     tmp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")

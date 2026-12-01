@@ -38,32 +38,37 @@ def test_rebinding_host_header_is_rejected(app, base: str) -> None:
 def test_cross_origin_writes_are_rejected(app) -> None:
     client = TestClient(app, base_url=LOCAL)
     evil = {"Origin": "https://evil.example"}
-    assert client.post(
-        "/api/events/claude_code", json={"event": "thinking_start"}, headers=evil
-    ).status_code == 403
+    assert (
+        client.post(
+            "/api/events/claude_code", json={"event": "thinking_start"}, headers=evil
+        ).status_code
+        == 403
+    )
     assert client.patch("/api/profile", json={"theme": "dark"}, headers=evil).status_code == 403
     assert client.post("/api/simulate", json={"enabled": True}, headers=evil).status_code == 403
     # Another local port (e.g. some other dev server) is a different origin too.
     other_port = {"Origin": "http://127.0.0.1:3000"}
-    assert client.post(
-        "/api/simulate", json={"enabled": True}, headers=other_port
-    ).status_code == 403
+    assert (
+        client.post("/api/simulate", json={"enabled": True}, headers=other_port).status_code == 403
+    )
     # Opaque origin from sandboxed iframes / file://
-    assert client.post(
-        "/api/simulate", json={"enabled": True}, headers={"Origin": "null"}
-    ).status_code == 403
+    assert (
+        client.post("/api/simulate", json={"enabled": True}, headers={"Origin": "null"}).status_code
+        == 403
+    )
 
 
 def test_same_origin_and_originless_writes_are_allowed(app) -> None:
     client = TestClient(app, base_url=LOCAL)
     # Control Studio (same origin) sends Origin on fetch POST/PATCH.
-    assert client.post(
-        "/api/simulate", json={"enabled": False}, headers={"Origin": LOCAL}
-    ).status_code == 200
+    assert (
+        client.post("/api/simulate", json={"enabled": False}, headers={"Origin": LOCAL}).status_code
+        == 200
+    )
     # Hook scripts use urllib and send no Origin header.
-    assert client.post(
-        "/api/events/claude_code", json={"event": "thinking_start"}
-    ).status_code == 202
+    assert (
+        client.post("/api/events/claude_code", json={"event": "thinking_start"}).status_code == 202
+    )
 
 
 def test_text_plain_json_body_is_not_accepted(app) -> None:

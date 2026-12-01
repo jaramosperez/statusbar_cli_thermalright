@@ -104,6 +104,28 @@ def bar_colors(percent: float | None, pal: TerminalPalette) -> tuple[RGB, RGB]:
     return pal.bar_green, pal.bar_green_dim
 
 
+def _mix(a: RGB, b: RGB, num: int, den: int) -> RGB:
+    """Integer blend a -> b by num/den (identical rounding in the Rust port)."""
+    return (
+        (a[0] * (den - num) + b[0] * num) // den,
+        (a[1] * (den - num) + b[1] * num) // den,
+        (a[2] * (den - num) + b[2] * num) // den,
+    )
+
+
+def gradient_color(i: int, width: int, pal: TerminalPalette) -> RGB:
+    """Fill color of column `i` of a `width`-px quota bar: green up to 50%, green->amber
+    to 75%, amber->red to 90%, red beyond."""
+    pos = i * 100
+    if pos < 50 * width:
+        return pal.bar_green
+    if pos < 75 * width:
+        return _mix(pal.bar_green, pal.bar_amber, pos - 50 * width, 25 * width)
+    if pos < 90 * width:
+        return _mix(pal.bar_amber, pal.bar_red, pos - 75 * width, 15 * width)
+    return pal.bar_red
+
+
 def draw_pixel_bar(
     draw: ImageDraw.ImageDraw,
     x: int,
@@ -124,18 +146,15 @@ def draw_pixel_bar(
     if clamped > 0.0 and fill_w < 4:
         fill_w = 4
 
-    if fill_w > 0:
-        draw.rectangle([x, y, x + fill_w - 1, y + height - 1], fill=fill_col)
-    if is_thinking and fill_w > 12:
-        # A lighter 12 px band sweeps across the filled part while thinking.
-        sweep_x = x + (anim_tick * 8) % fill_w
-        sweep_end = min(sweep_x + 12, x + fill_w) - 1
-        glow = (
-            (fill_col[0] + 255) // 2,
-            (fill_col[1] + 255) // 2,
-            (fill_col[2] + 255) // 2,
-        )
-        draw.rectangle([sweep_x, y, sweep_end, y + height - 1], fill=glow)
+    # The fill is a positional gradient (flat when the colors are forced or unknown).
+    gradient = force_colors is None and percent is not None
+    sweep_x = x + (anim_tick * 8) % fill_w if is_thinking and fill_w > 12 else None
+    for px in range(x, x + fill_w):
+        col = gradient_color(px - x, width, pal) if gradient else fill_col
+        if sweep_x is not None and sweep_x <= px < sweep_x + 12:
+            # A lighter 12 px band sweeps across the filled part while thinking.
+            col = ((col[0] + 255) // 2, (col[1] + 255) // 2, (col[2] + 255) // 2)
+        draw.line([px, y, px, y + height - 1], fill=col)
 
     pulse_x = x + ((anim_tick * 16) % max(16, width))
     for px in range(x + fill_w, x + width, 3):

@@ -463,3 +463,27 @@ def test_typed_prefix() -> None:
     assert typed_prefix(text, now - timedelta(seconds=10), now) == text
     assert typed_prefix(text, now + timedelta(seconds=5), now) == text  # clock skew
     assert typed_prefix("ñandú✓ok", now, now) == "ña"  # counts chars, not bytes
+
+
+def test_quota_bar_fill_is_a_green_amber_red_gradient() -> None:
+    from PIL import Image, ImageDraw
+
+    from statusbar.renderer.layouts.terminal.palette import DARK_CLI as pal
+    from statusbar.renderer.layouts.terminal.pixels import draw_pixel_bar, gradient_color
+
+    w = 400
+    assert gradient_color(0, w, pal) == pal.bar_green
+    assert gradient_color(199, w, pal) == pal.bar_green  # < 50%
+    assert gradient_color(300, w, pal) == pal.bar_amber  # 75%
+    assert gradient_color(360, w, pal) == pal.bar_red  # 90%
+    assert gradient_color(399, w, pal) == pal.bar_red
+    mid = gradient_color(250, w, pal)  # 62.5%: halfway green -> amber
+    assert mid == tuple((g + a) // 2 for g, a in zip(pal.bar_green, pal.bar_amber, strict=True))
+
+    img = Image.new("RGB", (w, 10), pal.bg)
+    fill, _ = draw_pixel_bar(
+        ImageDraw.Draw(img), 0, 0, w, 10, 95.0, is_thinking=False, anim_tick=0, pal=pal
+    )
+    assert fill == pal.bar_red  # label color stays stepwise
+    assert img.getpixel((0, 5)) == pal.bar_green
+    assert img.getpixel((370, 5)) == pal.bar_red

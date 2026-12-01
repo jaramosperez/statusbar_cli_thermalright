@@ -52,9 +52,7 @@ def extract_rpc_quota(
     primary: QuotaWindow | None = None
     active_model: str | None = None
 
-    dict_configs = (
-        [c for c in configs if isinstance(c, dict)] if isinstance(configs, list) else []
-    )
+    dict_configs = [c for c in configs if isinstance(c, dict)] if isinstance(configs, list) else []
     if dict_configs:
         chosen: dict[str, Any] | None = None
         pref_key = _norm_model_key(preferred_model)
@@ -62,11 +60,7 @@ def extract_rpc_quota(
             for cfg in dict_configs:
                 lbl_key = _norm_model_key(cfg.get("label"))
                 id_key = _norm_model_key((cfg.get("modelOrAlias") or {}).get("model"))
-                if pref_key and (
-                    pref_key in lbl_key
-                    or lbl_key in pref_key
-                    or pref_key == id_key
-                ):
+                if pref_key and (pref_key in lbl_key or lbl_key in pref_key or pref_key == id_key):
                     chosen = cfg
                     break
 
@@ -179,9 +173,11 @@ def extract_statusline_quotas(
                 items = fam_matches
         return min(
             items,
-            key=lambda item: float(item[1].get("remaining_fraction", 1.0))
-            if item[1].get("remaining_fraction") is not None
-            else 1.0,
+            key=lambda item: (
+                float(item[1].get("remaining_fraction", 1.0))
+                if item[1].get("remaining_fraction") is not None
+                else 1.0
+            ),
         )
 
     def _reset_dt(entry: dict[str, Any]) -> datetime | None:
@@ -200,9 +196,7 @@ def extract_statusline_quotas(
         rem = h_entry.get("remaining_fraction")
         used_pct = (1.0 - float(rem)) * 100.0 if rem is not None else None
         pool_hint = (
-            h_key
-            if any(x in h_key.lower() for x in ("gemini", "claude", "gpt"))
-            else active_model
+            h_key if any(x in h_key.lower() for x in ("gemini", "claude", "gpt")) else active_model
         )
         primary = QuotaWindow(
             label=short_pool_label(pool_hint),

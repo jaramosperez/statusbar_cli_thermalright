@@ -228,6 +228,26 @@ pub fn bar_colors(percent: Option<f64>, pal: &TerminalPalette) -> (Color, Color)
     }
 }
 
+/// Integer blend a -> b by num/den (identical rounding to the Python renderer).
+fn mix(a: Color, b: Color, num: i64, den: i64) -> Color {
+    std::array::from_fn(|c| ((i64::from(a[c]) * (den - num) + i64::from(b[c]) * num) / den) as u8)
+}
+
+/// Fill color of column `i` of a `width`-px quota bar: green up to 50%, green->amber to
+/// 75%, amber->red to 90%, red beyond.
+pub fn gradient_color(i: i32, width: i32, pal: &TerminalPalette) -> Color {
+    let (pos, w) = (i64::from(i) * 100, i64::from(width));
+    if pos < 50 * w {
+        pal.bar_green
+    } else if pos < 75 * w {
+        mix(pal.bar_green, pal.bar_amber, pos - 50 * w, 25 * w)
+    } else if pos < 90 * w {
+        mix(pal.bar_amber, pal.bar_red, pos - 75 * w, 15 * w)
+    } else {
+        pal.bar_red
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn draw_pixel_bar(
     img: &mut RgbImage,
@@ -247,15 +267,21 @@ pub fn draw_pixel_bar(
         fill_w = 4;
     }
 
-    if fill_w > 0 {
-        fill_rect(img, x, y, x + fill_w - 1, y + height - 1, fill_col);
-    }
-    if is_thinking && fill_w > 12 {
-        // A lighter 12 px band sweeps across the filled part while thinking.
-        let sweep_x = x + ((anim_tick * 8) % fill_w as u64) as i32;
-        let sweep_end = (sweep_x + 12).min(x + fill_w) - 1;
-        let glow = fill_col.map(|c| ((u16::from(c) + 255) / 2) as u8);
-        fill_rect(img, sweep_x, y, sweep_end, y + height - 1, glow);
+    // The fill is a positional gradient (flat when the percent is unknown).
+    let gradient = percent.is_some();
+    let sweep_x =
+        (is_thinking && fill_w > 12).then(|| x + ((anim_tick * 8) % fill_w as u64) as i32);
+    for px in x..x + fill_w {
+        let mut col = if gradient {
+            gradient_color(px - x, width, pal)
+        } else {
+            fill_col
+        };
+        if sweep_x.is_some_and(|sx| (sx..sx + 12).contains(&px)) {
+            // A lighter 12 px band sweeps across the filled part while thinking.
+            col = col.map(|c| ((u16::from(c) + 255) / 2) as u8);
+        }
+        fill_rect(img, px, y, px, y + height - 1, col);
     }
 
     let span = width.max(16) as u64;
@@ -614,5 +640,31 @@ mod tests {
                 "{text:?} @ {max_w}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod gradient_tests {
+    use super::*;
+
+    #[test]
+    fn quota_bar_fill_is_a_green_amber_red_gradient() {
+        let pal = &DARK_CLI;
+        let w = 400;
+        assert_eq!(gradient_color(0, w, pal), pal.bar_green);
+        assert_eq!(gradient_color(199, w, pal), pal.bar_green);
+        assert_eq!(gradient_color(300, w, pal), pal.bar_amber);
+        assert_eq!(gradient_color(360, w, pal), pal.bar_red);
+        assert_eq!(gradient_color(399, w, pal), pal.bar_red);
+        let mid: Color = std::array::from_fn(|c| {
+            ((u16::from(pal.bar_green[c]) + u16::from(pal.bar_amber[c])) / 2) as u8
+        });
+        assert_eq!(gradient_color(250, w, pal), mid);
+
+        let mut img = RgbImage::from_pixel(w as u32, 10, image::Rgb(pal.bg));
+        let (fill, _) = draw_pixel_bar(&mut img, 0, 0, w, 10, Some(95.0), false, 0, pal);
+        assert_eq!(fill, pal.bar_red);
+        assert_eq!(img.get_pixel(0, 5).0, pal.bar_green);
+        assert_eq!(img.get_pixel(370, 5).0, pal.bar_red);
     }
 }
