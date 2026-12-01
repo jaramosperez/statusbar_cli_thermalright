@@ -23,6 +23,8 @@ from statusbar.models import ToolStatus
 
 ROOT = Path(__file__).resolve().parent / "claude"
 NOW = datetime(2026, 11, 30, 15, 7, 42, tzinfo=UTC)
+# Fixed local zone (UTC-3) so day/month boundaries do not depend on the machine.
+UTC_OFFSET = timedelta(hours=-3)
 TOKEN = "fixture-token"
 
 
@@ -147,6 +149,11 @@ def build_homes() -> dict[str, float]:
                     "usage": {"input_tokens": 2000, "cache_creation_input_tokens": 4000},
                 },
             },
+            # UTC-3 day boundaries: 02:00Z is the previous local day, 01:00Z on the 1st
+            # is still last month, and a bare date counts from UTC midnight.
+            {"timestamp": "2026-11-30T02:00:00Z", "usage": {"input_tokens": 7}, "costUSD": 0.07},
+            {"timestamp": "2026-11-01T01:00:00Z", "usage": {"input_tokens": 9}, "costUSD": 0.09},
+            {"timestamp": "2026-11-30", "usage": {"input_tokens": 11}, "costUSD": 0.11},
         ],
     )
 
@@ -280,7 +287,9 @@ def run_scenarios() -> dict[str, object]:
             return httpx.Response(code, json=body)
 
         client = httpx.Client(transport=httpx.MockTransport(handler))
-        collector = cc.ClaudeCodeCollector(claude_dir=ROOT / home / ".claude", http_client=client)
+        collector = cc.ClaudeCodeCollector(
+            claude_dir=ROOT / home / ".claude", http_client=client, utc_offset=UTC_OFFSET
+        )
         results = []
         for i, step in enumerate(steps):
             if step[0] == "restore":

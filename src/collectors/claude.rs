@@ -4,13 +4,13 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde_json::Value;
 
 use crate::collectors::local_insights::{
     detect_cli_version, format_compact_tokens, inspect_claude_jsonl_usage,
     inspect_claude_latest_session, inspect_ecosystem_counts, inspect_git_workspace, json_int,
-    round2,
+    local_utc_offset, round2,
 };
 use crate::collectors::{degrade_status, ToolCollector};
 use crate::models::{
@@ -152,6 +152,8 @@ pub struct ClaudeCodeCollector {
     next_oauth_poll: Option<Instant>,
     /// Last statusLine payload (the only live source of model and context window).
     statusline_at: Option<DateTime<Utc>>,
+    /// Local zone for today/month totals (None: this machine's current offset).
+    utc_offset: Option<FixedOffset>,
     version_probe: fn(&str) -> Option<String>,
 }
 
@@ -179,8 +181,15 @@ impl ClaudeCodeCollector {
             last_cwd: None,
             next_oauth_poll: None,
             statusline_at: None,
+            utc_offset: None,
             version_probe: detect_cli_version,
         }
+    }
+
+    /// Fix the local zone used for today/month totals (tests).
+    pub fn with_utc_offset(mut self, offset: FixedOffset) -> Self {
+        self.utc_offset = Some(offset);
+        self
     }
 
     /// Replace `claude --version` detection (tests must not run the real binary).
@@ -251,7 +260,8 @@ impl ClaudeCodeCollector {
     ) -> (ToolDetails, Option<String>) {
         let home = self.claude_dir.parent().map(Path::to_path_buf);
         let eco = inspect_ecosystem_counts(ToolId::ClaudeCode, home.as_deref(), 60);
-        let jsonl = inspect_claude_jsonl_usage(Some(&self.claude_dir), now);
+        let offset = self.utc_offset.unwrap_or_else(local_utc_offset);
+        let jsonl = inspect_claude_jsonl_usage(Some(&self.claude_dir), now, offset);
         let latest = inspect_claude_latest_session(Some(&self.claude_dir));
         if self.last_cwd.is_none() {
             if let Some(c) = latest
@@ -300,6 +310,9 @@ impl ClaudeCodeCollector {
         }
         if (!live || d.tokens_session.is_none()) && latest.tokens_session.is_some() {
             d.tokens_session = latest.tokens_session;
+        }
+        if (!live || d.cost_session_usd.is_none()) && latest.cost_session_usd.is_some() {
+            d.cost_session_usd = latest.cost_session_usd;
         }
         if version.is_some() {
             d.cli_version = version;

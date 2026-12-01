@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use chrono::{DateTime, Datelike, TimeZone, Utc};
+use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde_json::Value;
 
 use crate::models::ToolId;
@@ -483,21 +483,33 @@ pub struct ClaudeLatestSession {
     pub context_used_percent: Option<f64>,
     pub context_tokens_text: Option<String>,
     pub tokens_session: Option<u64>,
+    pub cost_session_usd: Option<f64>,
 }
 
-/// Per transcript: bytes already scanned and the largest context (input + cache tokens)
-/// any assistant turn reported.
-static SESSION_PEAK_CACHE: LazyLock<Mutex<HashMap<PathBuf, (u64, u64)>>> =
+/// Per transcript: bytes already scanned, the largest context (input + cache tokens)
+/// any assistant turn reported, the session cost so far, and the
+/// (message id, request id) pairs already counted.
+#[derive(Default)]
+struct SessionTotals {
+    offset: u64,
+    peak: u64,
+    cost: f64,
+    seen: std::collections::HashSet<(String, String)>,
+}
+
+static SESSION_PEAK_CACHE: LazyLock<Mutex<HashMap<PathBuf, SessionTotals>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Largest context ever used in a session transcript. Scans only the bytes appended
-/// since the previous call (complete lines), so a long session is read once.
-pub fn session_peak_context(path: &Path, size: u64) -> u64 {
+/// Largest context ever used in a session transcript and its estimated USD cost.
+/// Scans only the bytes appended since the previous call (complete lines), so a long
+/// session is read once.
+pub fn session_totals(path: &Path, size: u64) -> (u64, f64) {
     let mut cache = SESSION_PEAK_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let (mut offset, mut peak) = cache.get(path).copied().unwrap_or((0, 0));
-    if size < offset {
-        (offset, peak) = (0, 0);
+    let t = cache.entry(path.to_path_buf()).or_default();
+    if size < t.offset {
+        *t = SessionTotals::default();
     }
+    let (mut offset, mut peak, mut cost) = (t.offset, t.peak, t.cost);
     if size > offset {
         if let Ok(mut f) = File::open(path) {
             let mut buf = Vec::new();
@@ -512,6 +524,25 @@ pub fn session_peak_context(path: &Path, size: u64) -> u64 {
                     let Ok(rec) = serde_json::from_str::<Value>(line.trim()) else {
                         continue;
                     };
+                    if !rec.is_object() {
+                        continue;
+                    }
+                    if let Some(id) = rec
+                        .get("message")
+                        .and_then(|m| m.get("id"))
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                    {
+                        let req = rec
+                            .get("requestId")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
+                        if !t.seen.insert((id.to_string(), req)) {
+                            continue;
+                        }
+                    }
+                    cost += extract_tokens_and_cost(&rec).1;
                     if let Some(u) = rec
                         .get("message")
                         .and_then(|m| m.get("usage"))
@@ -529,8 +560,8 @@ pub fn session_peak_context(path: &Path, size: u64) -> u64 {
             }
         }
     }
-    cache.insert(path.to_path_buf(), (offset, peak));
-    peak
+    (t.offset, t.peak, t.cost) = (offset, peak, cost);
+    (peak, cost)
 }
 
 pub fn inspect_claude_latest_session(claude_dir: Option<&Path>) -> ClaudeLatestSession {
@@ -574,7 +605,11 @@ pub fn inspect_claude_latest_session(claude_dir: Option<&Path>) -> ClaudeLatestS
         lines.remove(0);
     }
 
+    let (session_peak, session_cost) = session_totals(&latest_path, size);
     let mut info = ClaudeLatestSession::default();
+    if session_cost > 0.0 {
+        info.cost_session_usd = Some(round2(session_cost));
+    }
     for line in lines.into_iter().rev() {
         let trimmed = line.trim();
         if !trimmed.starts_with('{') {
@@ -643,7 +678,7 @@ pub fn inspect_claude_latest_session(claude_dir: Option<&Path>) -> ClaudeLatestS
                             } else {
                                 200_000
                             },
-                            ctx_tok.max(session_peak_context(&latest_path, size)),
+                            ctx_tok.max(session_peak),
                         );
                         let pct = ((ctx_tok as f64 / win as f64) * 100.0).min(100.0);
                         info.context_used_percent = Some((pct * 100.0).round() / 100.0);
@@ -835,22 +870,47 @@ fn parse_jsonl_file_daily(path: &Path) -> DailyTotals {
         if tokens <= 0 && cost <= 0.0 {
             continue;
         }
-        let day = match rec.get("timestamp").and_then(Value::as_str) {
+        // Bucket by UTC hour, so day boundaries can follow the local zone.
+        let bucket = match rec.get("timestamp").and_then(Value::as_str) {
+            Some(ts) if ts.chars().count() >= 13 => ts.chars().take(13).collect(),
             Some(ts) if ts.chars().count() >= 10 => ts.chars().take(10).collect(),
             _ => "unknown".to_string(),
         };
-        let entry = daily.entry(day).or_insert((0, 0.0));
+        let entry = daily.entry(bucket).or_insert((0, 0.0));
         entry.0 += tokens;
         entry.1 += cost;
     }
     daily
 }
 
+/// The machine's current UTC offset.
+pub fn local_utc_offset() -> FixedOffset {
+    *chrono::Local::now().offset()
+}
+
+/// Local YYYY-MM-DD of a UTC "YYYY-MM-DDTHH" / "YYYY-MM-DD" bucket.
+fn bucket_local_day(bucket: &str, offset: FixedOffset) -> Option<String> {
+    let start = match bucket.len() {
+        13 => {
+            NaiveDateTime::parse_from_str(&format!("{bucket}:00:00"), "%Y-%m-%dT%H:%M:%S").ok()?
+        }
+        10 => NaiveDate::parse_from_str(bucket, "%Y-%m-%d")
+            .ok()?
+            .and_hms_opt(0, 0, 0)?,
+        _ => return None,
+    };
+    let local = start + chrono::Duration::seconds(i64::from(offset.local_minus_utc()));
+    Some(local.format("%Y-%m-%d").to_string())
+}
+
 /// Aggregate today/month Claude Code tokens and cost from `<claude_dir>/projects/**/*.jsonl`.
 /// Returns `None` when there is no projects directory (Python returns `{}`).
+///
+/// Days and months follow the local zone given by `offset`.
 pub fn inspect_claude_jsonl_usage(
     claude_dir: Option<&Path>,
     now: DateTime<Utc>,
+    offset: FixedOffset,
 ) -> Option<ClaudeJsonlSummary> {
     let root = claude_dir
         .map(Path::to_path_buf)
@@ -861,9 +921,14 @@ pub fn inspect_claude_jsonl_usage(
         return None;
     }
 
-    let today_prefix = now.format("%Y-%m-%d").to_string();
-    let month_prefix = now.format("%Y-%m").to_string();
-    let cache_key = format!("{}|{today_prefix}", projects_dir.display());
+    let local_now = now.with_timezone(&offset);
+    let today_prefix = local_now.format("%Y-%m-%d").to_string();
+    let month_prefix = local_now.format("%Y-%m").to_string();
+    let cache_key = format!(
+        "{}|{today_prefix}|{}",
+        projects_dir.display(),
+        offset.local_minus_utc()
+    );
     let summaries = JSONL_SUMMARY_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some((ts, cached)) = summaries
         .lock()
@@ -875,8 +940,8 @@ pub fn inspect_claude_jsonl_usage(
         }
     }
 
-    let month_start = Utc
-        .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
+    let month_start = offset
+        .with_ymd_and_hms(local_now.year(), local_now.month(), 1, 0, 0, 0)
         .single()
         .map_or(UNIX_EPOCH, SystemTime::from);
 
@@ -909,8 +974,11 @@ pub fn inspect_claude_jsonl_usage(
                 .insert(path.clone(), (mtime, size, d.clone()));
             d
         });
-        for (day, (tok, cost)) in &daily {
-            if *day == today_prefix {
+        for (bucket, (tok, cost)) in &daily {
+            let Some(day) = bucket_local_day(bucket, offset) else {
+                continue;
+            };
+            if day == today_prefix {
                 tok_today += tok;
                 cost_today += cost;
             }

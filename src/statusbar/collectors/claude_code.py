@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -57,10 +57,13 @@ class ClaudeCodeCollector:
         claude_dir: Path | None = None,
         http_client: httpx.Client | None = None,
         oauth_poll_interval_sec: float = 120.0,
+        utc_offset: timedelta | None = None,
     ) -> None:
         self._claude_dir = claude_dir or (Path.home() / ".claude")
         self._client = http_client
         self._oauth_poll_interval_sec = oauth_poll_interval_sec
+        # Local zone for today/month totals (None: this machine's current offset).
+        self._utc_offset = utc_offset
         self._status = ToolStatus.default_for(ToolId.claude_code)
         self._has_live_event = False
         self._last_rate_limit_at: datetime | None = None
@@ -169,7 +172,7 @@ class ClaudeCodeCollector:
 
     def _enrich_details(self, base: ToolDetails, now: datetime) -> tuple[ToolDetails, str | None]:
         eco = inspect_ecosystem_counts(ToolId.claude_code, home=self._claude_dir.parent)
-        jsonl = inspect_claude_jsonl_usage(self._claude_dir, now=now)
+        jsonl = inspect_claude_jsonl_usage(self._claude_dir, now=now, utc_offset=self._utc_offset)
         latest = inspect_claude_latest_session(self._claude_dir)
         if self._last_cwd is None and isinstance(latest.get("cwd"), str):
             cand = Path(latest["cwd"])
@@ -196,6 +199,10 @@ class ClaudeCodeCollector:
             updates["context_tokens_text"] = latest["context_tokens_text"]
         if (not live or base.tokens_session is None) and latest.get("tokens_session") is not None:
             updates["tokens_session"] = latest["tokens_session"]
+        if (not live or base.cost_session_usd is None) and latest.get(
+            "cost_session_usd"
+        ) is not None:
+            updates["cost_session_usd"] = latest["cost_session_usd"]
         if version:
             updates["cli_version"] = version
         if cwd_name:

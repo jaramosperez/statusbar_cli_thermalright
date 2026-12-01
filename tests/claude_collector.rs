@@ -113,7 +113,9 @@ fn claude_collector_matches_python() {
         };
         let home = root().join(case["home"].as_str().unwrap()).join(".claude");
         let mut collector = ClaudeCodeCollector::new(home, Box::new(api), Duration::from_secs(120))
-            .with_version_probe(|_| None);
+            .with_version_probe(|_| None)
+            // Same fixed UTC-3 zone the Python generator uses.
+            .with_utc_offset(chrono::FixedOffset::west_opt(3 * 3600).unwrap());
 
         for (i, (step, expected)) in case["steps"]
             .as_array()
