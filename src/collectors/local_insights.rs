@@ -1,0 +1,849 @@
+//! Fast, TTL-cached pure-local scanners for git, ecosystem counts, and JSONL/transcript usage.
+
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Instant, UNIX_EPOCH};
+
+use chrono::{DateTime, Datelike, TimeZone, Utc};
+use serde_json::Value;
+
+use crate::models::ToolId;
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+type GitTuple = (Option<String>, Option<String>, Option<u32>);
+
+static GIT_CACHE: OnceLock<Mutex<HashMap<String, (Instant, GitTuple)>>> = OnceLock::new();
+static ECO_CACHE: OnceLock<Mutex<HashMap<(ToolId, String), (Instant, EcosystemCounts)>>> =
+    OnceLock::new();
+static VERSION_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+
+pub fn format_compact_tokens(count: Option<u64>) -> String {
+    let Some(val) = count else {
+        return "--".to_string();
+    };
+    if val >= 1_000_000_000 {
+        format!("{:.1}B", val as f64 / 1_000_000_000.0)
+    } else if val >= 1_000_000 {
+        format!("{:.1}M", val as f64 / 1_000_000.0)
+    } else if val >= 1_000 {
+        format!("{:.1}K", val as f64 / 1_000.0)
+    } else {
+        val.to_string()
+    }
+}
+
+pub fn format_countdown(resets_at: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    let secs = (resets_at - now).num_seconds();
+    if secs <= 0 {
+        return "now".to_string();
+    }
+    let days = secs / 86400;
+    let hours = (secs % 86400) / 3600;
+    let mins = (secs % 3600) / 60;
+    if days > 0 {
+        format!("{days}d {hours}h")
+    } else if hours > 0 {
+        format!("{hours}h {mins}m")
+    } else {
+        format!("{}m", mins.max(1))
+    }
+}
+
+pub fn humanize_ag_model(slug: &str) -> Option<String> {
+    let raw = slug.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if raw.contains(' ') {
+        return Some(raw.to_string());
+    }
+    let mut parts: Vec<&str> = raw.split('-').filter(|p| !p.is_empty()).collect();
+    if parts.is_empty() {
+        return Some(raw.to_string());
+    }
+    let mut tier: Option<String> = None;
+    if parts.len() > 1 {
+        let last_low = parts[parts.len() - 1].to_ascii_lowercase();
+        if matches!(last_low.as_str(), "low" | "medium" | "high" | "xhigh") {
+            parts.pop();
+            tier = Some(if last_low == "xhigh" {
+                "XHigh".to_string()
+            } else {
+                cap_first(&last_low)
+            });
+        }
+    }
+    let words: Vec<String> = parts
+        .into_iter()
+        .map(|p| {
+            let low = p.to_ascii_lowercase();
+            if matches!(low.as_str(), "gpt" | "oss") {
+                p.to_ascii_uppercase()
+            } else if p.chars().any(|c| c.is_ascii_digit()) {
+                p.to_string()
+            } else {
+                cap_first(&low)
+            }
+        })
+        .collect();
+    let label = words.join(" ");
+    Some(match tier {
+        Some(t) => format!("{label} ({t})"),
+        None => label,
+    })
+}
+
+pub fn humanize_claude_model(slug: &str) -> Option<String> {
+    let raw = slug.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if raw.contains(' ') {
+        return Some(raw.to_string());
+    }
+    let tokens: Vec<&str> = raw
+        .split('-')
+        .filter(|t| !t.is_empty() && !(t.len() == 8 && t.bytes().all(|b| b.is_ascii_digit())))
+        .collect();
+    if tokens.is_empty() {
+        return Some(raw.to_string());
+    }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        let t = tokens[i];
+        if t.bytes().all(|b| b.is_ascii_digit())
+            && i + 1 < tokens.len()
+            && tokens[i + 1].bytes().all(|b| b.is_ascii_digit())
+        {
+            out.push(format!("{t}.{}", tokens[i + 1]));
+            i += 2;
+            continue;
+        }
+        let low = t.to_ascii_lowercase();
+        if matches!(low.as_str(), "gpt" | "oss") {
+            out.push(t.to_ascii_uppercase());
+        } else {
+            out.push(cap_first(&low));
+        }
+        i += 1;
+    }
+    Some(out.join(" "))
+}
+
+fn cap_first(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        None => String::new(),
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+    }
+}
+
+fn read_json_value(path: &Path) -> Value {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .unwrap_or(Value::Null)
+}
+
+fn count_dir_entries(path: &Path) -> u32 {
+    let Ok(entries) = fs::read_dir(path) else {
+        return 0;
+    };
+    entries
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .map(|n| !n.starts_with('.'))
+                .unwrap_or(false)
+        })
+        .count() as u32
+}
+
+fn run_quiet_cmd(cmd: &mut Command) -> Option<String> {
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+pub fn inspect_git_workspace(cwd: Option<&Path>, ttl_sec: u64) -> GitTuple {
+    let Some(dir) = cwd else {
+        return (None, None, None);
+    };
+    if !dir.exists() {
+        return (None, None, None);
+    }
+    let key = fs::canonicalize(dir)
+        .unwrap_or_else(|_| dir.to_path_buf())
+        .to_string_lossy()
+        .to_string();
+
+    let cache = GIT_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some((ts, res)) = guard.get(&key) {
+            if ts.elapsed().as_secs() < ttl_sec {
+                return res.clone();
+            }
+        }
+    }
+
+    let cwd_name = dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_string())
+        .or_else(|| Some(dir.to_string_lossy().to_string()));
+
+    let branch = run_quiet_cmd(Command::new("git").args(["-C", &key, "symbolic-ref", "--short", "HEAD"]))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            run_quiet_cmd(Command::new("git").args(["-C", &key, "rev-parse", "--abbrev-ref", "HEAD"]))
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        });
+
+    let modified = if branch.is_some() {
+        run_quiet_cmd(Command::new("git").args(["-C", &key, "status", "--porcelain"])).map(|out| {
+            out.lines().filter(|l| !l.trim().is_empty()).count() as u32
+        })
+    } else {
+        None
+    };
+
+    let result = (cwd_name, branch, modified);
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(key, (Instant::now(), result.clone()));
+    }
+    result
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct EcosystemCounts {
+    pub plugins_count: u32,
+    pub skills_count: u32,
+    pub agents_count: u32,
+    pub hooks_count: u32,
+    pub mcps_count: u32,
+}
+
+pub fn inspect_ecosystem_counts(
+    tool_id: ToolId,
+    home: Option<&Path>,
+    ttl_sec: u64,
+) -> EcosystemCounts {
+    let base = home
+        .map(Path::to_path_buf)
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let key = (tool_id, base.to_string_lossy().to_string());
+    let cache = ECO_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if ttl_sec > 0 {
+        if let Ok(guard) = cache.lock() {
+            if let Some((ts, res)) = guard.get(&key) {
+                if ts.elapsed().as_secs() < ttl_sec {
+                    return res.clone();
+                }
+            }
+        }
+    }
+
+    let counts = match tool_id {
+        ToolId::ClaudeCode => {
+            let claude_dir = base.join(".claude");
+            let settings = read_json_value(&claude_dir.join("settings.json"));
+            let claude_json = read_json_value(&base.join(".claude.json"));
+
+            let mut plugins = count_dir_entries(&claude_dir.join("plugins"));
+            if let Some(ep) = settings.get("enabledPlugins").and_then(|v| v.as_object()) {
+                let enabled = ep.values().filter(|v| v.as_bool() == Some(true)).count() as u32;
+                plugins = plugins.max(enabled);
+            }
+            let skills = count_dir_entries(&claude_dir.join("skills"))
+                + count_dir_entries(&base.join(".agents").join("skills"));
+            let agents = count_dir_entries(&claude_dir.join("agents"));
+
+            let mut hooks_total = 0u32;
+            if let Some(hooks) = settings.get("hooks").and_then(|v| v.as_object()) {
+                for entries in hooks.values() {
+                    if let Some(arr) = entries.as_array() {
+                        for entry in arr {
+                            if let Some(sub) = entry.get("hooks").and_then(|v| v.as_array()) {
+                                hooks_total += sub.len() as u32;
+                            } else {
+                                hooks_total += 1;
+                            }
+                        }
+                    }
+                }
+            }
+
+            let mut mcps = 0u32;
+            for obj in [&settings, &claude_json] {
+                if let Some(srv) = obj.get("mcpServers").and_then(|v| v.as_object()) {
+                    mcps += srv.len() as u32;
+                }
+            }
+            EcosystemCounts {
+                plugins_count: plugins,
+                skills_count: skills,
+                agents_count: agents,
+                hooks_count: hooks_total,
+                mcps_count: mcps,
+            }
+        }
+        ToolId::Cursor => {
+            let cursor_dir = base.join(".cursor");
+            let hooks_json = read_json_value(&cursor_dir.join("hooks.json"));
+            let mcp_json = read_json_value(&cursor_dir.join("mcp.json"));
+            let mut hooks_total = 0u32;
+            if let Some(h) = hooks_json.get("hooks").and_then(|v| v.as_object()) {
+                for entries in h.values() {
+                    if let Some(arr) = entries.as_array() {
+                        hooks_total += arr.len() as u32;
+                    }
+                }
+            }
+            let mcps = mcp_json
+                .get("mcpServers")
+                .and_then(|v| v.as_object())
+                .map(|m| m.len() as u32)
+                .unwrap_or(0);
+            let skills = count_dir_entries(&cursor_dir.join("rules"))
+                + count_dir_entries(&base.join(".agents").join("skills"));
+            EcosystemCounts {
+                plugins_count: count_dir_entries(&cursor_dir.join("extensions")),
+                skills_count: skills,
+                agents_count: 0,
+                hooks_count: hooks_total,
+                mcps_count: mcps,
+            }
+        }
+        ToolId::Antigravity => {
+            let ag_dir = base.join(".gemini");
+            let plugins = count_dir_entries(&ag_dir.join("config").join("plugins"));
+            let skills = count_dir_entries(&base.join(".agents").join("skills"))
+                + count_dir_entries(&ag_dir.join("antigravity-cli").join("builtin").join("skills"));
+            let mcps = count_dir_entries(&ag_dir.join("antigravity-cli").join("mcp"));
+            let hooks_json = read_json_value(&ag_dir.join("config").join("hooks.json"));
+            let mut hooks_total = 0u32;
+            if let Some(h) = hooks_json.get("hooks").and_then(|v| v.as_object()) {
+                for entries in h.values() {
+                    if let Some(arr) = entries.as_array() {
+                        hooks_total += arr.len() as u32;
+                    }
+                }
+            } else if let Some(obj) = hooks_json.as_object() {
+                for pval in obj.values() {
+                    if let Some(pobj) = pval.as_object() {
+                        if pobj.get("enabled").and_then(|v| v.as_bool()) == Some(false) {
+                            continue;
+                        }
+                        for (k, v) in pobj {
+                            if k != "enabled" {
+                                if let Some(arr) = v.as_array() {
+                                    hooks_total += arr.len() as u32;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            EcosystemCounts {
+                plugins_count: plugins,
+                skills_count: skills,
+                agents_count: 0,
+                hooks_count: hooks_total,
+                mcps_count: mcps,
+            }
+        }
+    };
+
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(key, (Instant::now(), counts.clone()));
+    }
+    counts
+}
+
+fn collect_jsonl_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_jsonl_files(&path, out);
+        } else if path.extension().and_then(|s| s.to_str()) == Some("jsonl") {
+            out.push(path);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ClaudeLatestSession {
+    pub cwd: Option<String>,
+    pub git_branch: Option<String>,
+    pub cli_version: Option<String>,
+    pub active_model: Option<String>,
+    pub context_used_percent: Option<f64>,
+    pub context_tokens_text: Option<String>,
+    pub tokens_session: Option<u64>,
+}
+
+pub fn inspect_claude_latest_session(claude_dir: Option<&Path>) -> ClaudeLatestSession {
+    let root = claude_dir
+        .map(Path::to_path_buf)
+        .or_else(|| dirs::home_dir().map(|h| h.join(".claude")))
+        .unwrap_or_else(|| PathBuf::from(".claude"));
+    let projects_dir = root.join("projects");
+    let mut files = Vec::new();
+    collect_jsonl_files(&projects_dir, &mut files);
+
+    let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+    for p in files {
+        if let Ok(meta) = fs::metadata(&p) {
+            if let Ok(mt) = meta.modified() {
+                if newest.as_ref().map(|(t, _)| mt > *t).unwrap_or(true) {
+                    newest = Some((mt, p));
+                }
+            }
+        }
+    }
+    let Some((_, latest_path)) = newest else {
+        return ClaudeLatestSession::default();
+    };
+
+    let Ok(mut file) = File::open(&latest_path) else {
+        return ClaudeLatestSession::default();
+    };
+    let size = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let offset = size.saturating_sub(65_536);
+    if offset > 0 && file.seek(SeekFrom::Start(offset)).is_err() {
+        return ClaudeLatestSession::default();
+    }
+    let mut buf = Vec::new();
+    if file.read_to_end(&mut buf).is_err() {
+        return ClaudeLatestSession::default();
+    }
+    let chunk = String::from_utf8_lossy(&buf);
+    let mut lines: Vec<&str> = chunk.lines().collect();
+    if offset > 0 && !lines.is_empty() {
+        lines.remove(0);
+    }
+
+    let mut info = ClaudeLatestSession::default();
+    let mut raw_model_str = String::new();
+    for line in lines.into_iter().rev() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with('{') {
+            continue;
+        }
+        let Ok(rec) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        if info.cwd.is_none() {
+            if let Some(s) = rec.get("cwd").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                info.cwd = Some(s.to_string());
+            }
+        }
+        if info.git_branch.is_none() {
+            if let Some(s) = rec.get("gitBranch").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                info.git_branch = Some(s.to_string());
+            }
+        }
+        if info.cli_version.is_none() {
+            if let Some(s) = rec.get("version").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                info.cli_version = Some(s.to_string());
+            }
+        }
+        if let Some(msg) = rec.get("message").and_then(|v| v.as_object()) {
+            if info.active_model.is_none() {
+                if let Some(m) = msg.get("model").and_then(|v| v.as_str()) {
+                    raw_model_str = m.to_string();
+                    info.active_model = humanize_claude_model(m);
+                }
+            }
+            if info.context_used_percent.is_none() {
+                if let Some(u) = msg.get("usage").and_then(|v| v.as_object()) {
+                    let in_tok = u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                    let cc_tok = u.get("cache_creation_input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                    let cr_tok = u.get("cache_read_input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                    let out_tok = u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                    let ctx_tok = in_tok + cc_tok + cr_tok;
+                    if ctx_tok > 0 {
+                        let win: u64 = if raw_model_str.to_ascii_lowercase().contains("1m") {
+                            1_000_000
+                        } else {
+                            200_000
+                        };
+                        let pct = ((ctx_tok as f64 / win as f64) * 100.0).min(100.0);
+                        info.context_used_percent = Some((pct * 100.0).round() / 100.0);
+                        let win_txt = format_compact_tokens(Some(win)).replace(".0", "");
+                        info.context_tokens_text =
+                            Some(format!("{}/{}", format_compact_tokens(Some(ctx_tok)), win_txt));
+                        info.tokens_session = Some(ctx_tok + out_tok);
+                    }
+                }
+            }
+        }
+        if info.cwd.is_some() && info.active_model.is_some() && info.context_used_percent.is_some() {
+            break;
+        }
+    }
+    info
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ClaudeJsonlSummary {
+    pub tokens_today: u64,
+    pub tokens_month: u64,
+    pub cost_today_usd: f64,
+    pub cost_month_usd: f64,
+}
+
+pub fn inspect_claude_jsonl_usage(claude_dir: Option<&Path>, now: DateTime<Utc>) -> ClaudeJsonlSummary {
+    let root = claude_dir
+        .map(Path::to_path_buf)
+        .or_else(|| dirs::home_dir().map(|h| h.join(".claude")))
+        .unwrap_or_else(|| PathBuf::from(".claude"));
+    let projects_dir = root.join("projects");
+    if !projects_dir.is_dir() {
+        return ClaudeJsonlSummary::default();
+    }
+
+    let today_prefix = now.format("%Y-%m-%d").to_string();
+    let month_prefix = now.format("%Y-%m").to_string();
+    let month_start = Utc
+        .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
+        .single()
+        .map(|dt| dt.timestamp() as u64)
+        .unwrap_or(0);
+
+    let mut files = Vec::new();
+    collect_jsonl_files(&projects_dir, &mut files);
+
+    let mut sum = ClaudeJsonlSummary::default();
+    for path in files {
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        if mtime < month_start {
+            continue;
+        }
+        let Ok(f) = File::open(&path) else {
+            continue;
+        };
+        let reader = BufReader::new(f);
+        for line in reader.lines().map_while(Result::ok) {
+            if !line.contains("\"usage\"") {
+                continue;
+            }
+            let Ok(rec) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            let usage = rec
+                .get("usage")
+                .or_else(|| rec.get("message").and_then(|m| m.get("usage")))
+                .and_then(|v| v.as_object());
+            let Some(u) = usage else {
+                continue;
+            };
+            let mut tok = 0u64;
+            for key in [
+                "input_tokens",
+                "output_tokens",
+                "cache_creation_input_tokens",
+                "cache_read_input_tokens",
+            ] {
+                tok += u.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
+            }
+            let cost = rec.get("costUSD").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            if tok == 0 && cost <= 0.0 {
+                continue;
+            }
+            let day = rec
+                .get("timestamp")
+                .and_then(|v| v.as_str())
+                .map(|s| s.chars().take(10).collect::<String>())
+                .unwrap_or_default();
+            if day == today_prefix {
+                sum.tokens_today += tok;
+                sum.cost_today_usd += cost;
+            }
+            if day.starts_with(&month_prefix) {
+                sum.tokens_month += tok;
+                sum.cost_month_usd += cost;
+            }
+        }
+    }
+    sum.cost_today_usd = (sum.cost_today_usd * 100.0).round() / 100.0;
+    sum.cost_month_usd = (sum.cost_month_usd * 100.0).round() / 100.0;
+    sum
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AgTranscriptSummary {
+    pub context_used_percent: Option<f64>,
+    pub context_tokens_text: Option<String>,
+    pub tokens_session: Option<u64>,
+    pub tokens_today: Option<u64>,
+    pub tokens_month: Option<u64>,
+    pub active_model: Option<String>,
+}
+
+fn infer_ag_ctx_limit(model_name: Option<&str>) -> u64 {
+    let low = model_name.unwrap_or("").to_ascii_lowercase();
+    if ["claude", "opus", "sonnet", "haiku"]
+        .iter()
+        .any(|k| low.contains(k))
+    {
+        200_000
+    } else if ["gpt", "o1", "o3"].iter().any(|k| low.contains(k)) {
+        128_000
+    } else {
+        1_000_000
+    }
+}
+
+struct ParsedAgFile {
+    session_tokens: u64,
+    last_ctx_tokens: u64,
+    last_model: Option<String>,
+    daily: HashMap<String, u64>,
+}
+
+fn parse_ag_transcript(path: &Path) -> Option<ParsedAgFile> {
+    let file = File::open(path).ok()?;
+    let reader = BufReader::new(file);
+    let mut parsed = ParsedAgFile {
+        session_tokens: 0,
+        last_ctx_tokens: 0,
+        last_model: None,
+        daily: HashMap::new(),
+    };
+    for line in reader.lines().map_while(Result::ok) {
+        if !line.contains("\"PLANNER_RESPONSE\"") {
+            continue;
+        }
+        let Ok(rec) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if rec.get("type").and_then(|v| v.as_str()) != Some("PLANNER_RESPONSE") {
+            continue;
+        }
+        let in_v = rec.get("input_tokens").and_then(|v| v.as_u64());
+        let ca_v = rec.get("cache_read_tokens").and_then(|v| v.as_u64());
+        let out_v = rec.get("output_tokens").and_then(|v| v.as_u64());
+        if in_v.is_none() && ca_v.is_none() && out_v.is_none() {
+            continue;
+        }
+        let in_i = in_v.unwrap_or(0);
+        let ca_i = ca_v.unwrap_or(0);
+        let out_i = out_v.unwrap_or(0);
+        let turn_total = in_i + ca_i + out_i;
+        parsed.session_tokens += turn_total;
+        parsed.last_ctx_tokens = in_i + ca_i;
+        if let Some(m) = rec.get("model").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+            parsed.last_model = Some(m.to_string());
+        }
+        let day: String = rec
+            .get("created_at")
+            .and_then(|v| v.as_str())
+            .map(|s| s.chars().take(10).collect())
+            .unwrap_or_else(|| "unknown".to_string());
+        *parsed.daily.entry(day).or_insert(0) += turn_total;
+    }
+    Some(parsed)
+}
+
+pub fn inspect_antigravity_transcript_usage(
+    home: Option<&Path>,
+    active_transcript: Option<&Path>,
+    now: DateTime<Utc>,
+) -> AgTranscriptSummary {
+    let base = home
+        .map(Path::to_path_buf)
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let brain_dir = base.join(".gemini").join("antigravity-cli").join("brain");
+
+    let mut transcript_files: Vec<(u64, PathBuf)> = Vec::new();
+    if let Ok(entries) = fs::read_dir(&brain_dir) {
+        for entry in entries.filter_map(|e| e.ok()) {
+            let cand = entry.path().join(".system_generated").join("logs").join("transcript.jsonl");
+            if let Ok(meta) = fs::metadata(&cand) {
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                transcript_files.push((mtime, cand));
+            }
+        }
+    }
+    transcript_files.sort_by(|a, b| b.0.cmp(&a.0));
+
+    let chosen_active = active_transcript
+        .filter(|p| p.is_file())
+        .map(Path::to_path_buf)
+        .or_else(|| transcript_files.first().map(|(_, p)| p.clone()));
+
+    let mut summary = AgTranscriptSummary::default();
+    if let Some(path) = chosen_active {
+        if let Some(parsed) = parse_ag_transcript(&path) {
+            if parsed.session_tokens > 0 {
+                summary.tokens_session = Some(parsed.session_tokens);
+            }
+            if parsed.last_ctx_tokens > 0 {
+                let limit = infer_ag_ctx_limit(parsed.last_model.as_deref());
+                let pct = ((parsed.last_ctx_tokens as f64 / limit as f64) * 100.0).min(100.0);
+                summary.context_used_percent = Some((pct * 100.0).round() / 100.0);
+                let lim_txt = format_compact_tokens(Some(limit)).replace(".0", "");
+                summary.context_tokens_text = Some(format!(
+                    "{}/{}",
+                    format_compact_tokens(Some(parsed.last_ctx_tokens)),
+                    lim_txt
+                ));
+            }
+            if let Some(m) = parsed.last_model.as_deref() {
+                summary.active_model = humanize_ag_model(m);
+            }
+        }
+    }
+
+    if !transcript_files.is_empty() {
+        let today_prefix = now.format("%Y-%m-%d").to_string();
+        let month_prefix = now.format("%Y-%m").to_string();
+        let month_start = Utc
+            .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
+            .single()
+            .map(|dt| dt.timestamp() as u64)
+            .unwrap_or(0);
+        let mut today_tok = 0u64;
+        let mut month_tok = 0u64;
+        for (mtime, path) in transcript_files {
+            if mtime < month_start {
+                continue;
+            }
+            if let Some(parsed) = parse_ag_transcript(&path) {
+                for (day, tok) in parsed.daily {
+                    if day == today_prefix {
+                        today_tok += tok;
+                    }
+                    if day.starts_with(&month_prefix) {
+                        month_tok += tok;
+                    }
+                }
+            }
+        }
+        summary.tokens_today = Some(today_tok);
+        summary.tokens_month = Some(month_tok);
+    }
+
+    summary
+}
+
+pub fn inspect_antigravity_last_cwd(home: Option<&Path>) -> Option<PathBuf> {
+    let base = home
+        .map(Path::to_path_buf)
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let hist = base.join(".gemini").join("antigravity-cli").join("history.jsonl");
+    let mut file = File::open(&hist).ok()?;
+    let size = file.metadata().ok()?.len();
+    let offset = size.saturating_sub(8192);
+    if offset > 0 {
+        file.seek(SeekFrom::Start(offset)).ok()?;
+    }
+    let mut buf = Vec::new();
+    file.read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    for line in text.lines().rev() {
+        let t = line.trim();
+        if !t.starts_with('{') {
+            continue;
+        }
+        let Ok(rec) = serde_json::from_str::<Value>(t) else {
+            continue;
+        };
+        for key in ["cwd", "workspace", "workspacePath", "projectPath", "rootDirectory"] {
+            if let Some(val) = rec.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                let cand = PathBuf::from(val);
+                if cand.is_dir() {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn detect_cli_version(binary: &str) -> Option<String> {
+    let cache = VERSION_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(cached) = guard.get(binary) {
+            return cached.clone();
+        }
+    }
+
+    #[cfg(windows)]
+    let out = {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/c", binary, "--version"]);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.output().ok()
+    };
+    #[cfg(not(windows))]
+    let out = Command::new(binary).arg("--version").output().ok();
+
+    let version = out.and_then(|o| {
+        if !o.status.success() {
+            return None;
+        }
+        let combined = format!(
+            "{} {}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        );
+        extract_semver_token(&combined)
+    });
+
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(binary.to_string(), version.clone());
+    }
+    version
+}
+
+fn extract_semver_token(text: &str) -> Option<String> {
+    for tok in text.split_whitespace() {
+        let trimmed = tok.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '-');
+        let parts: Vec<&str> = trimmed.split('.').collect();
+        if parts.len() >= 3
+            && parts[0].chars().all(|c| c.is_ascii_digit())
+            && parts[1].chars().all(|c| c.is_ascii_digit())
+        {
+            return Some(trimmed.to_string());
+        }
+    }
+    None
+}

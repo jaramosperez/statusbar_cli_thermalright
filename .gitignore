@@ -13,6 +13,9 @@ venv/
 .coverage
 htmlcov/
 
+# Rust
+/target/
+
 # OS / Editor / Backups
 Thumbs.db
 .DS_Store
