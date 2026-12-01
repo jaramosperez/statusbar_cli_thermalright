@@ -2,6 +2,7 @@
 
 pub mod collectors;
 pub mod config;
+pub mod diagnose;
 pub mod engine;
 pub mod hooks;
 pub mod logging;

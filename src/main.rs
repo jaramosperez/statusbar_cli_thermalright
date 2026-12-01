@@ -123,6 +123,10 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
         rest: Vec<String>,
     },
+    /// Poll Claude Code, Cursor, and Antigravity once and print sanitized status summary
+    Diagnose,
+    /// Probe local Antigravity Language Server and transcript logs (no CSRF printed)
+    DiagnoseAgy,
     /// Register non-blocking Claude Code, Cursor, and AGY hooks
     InstallHooks,
     /// Remove Statusbar hooks from Claude Code, Cursor, and AGY
@@ -351,6 +355,11 @@ fn main() -> ExitCode {
         Err(_) if std::env::args().any(|a| a == "hook") => return ExitCode::SUCCESS,
         Err(e) => e.exit(),
     };
+    if matches!(cli.command, Some(Command::Diagnose | Command::DiagnoseAgy)) {
+        // One-shot commands: console only, quiet by default so their output stays readable.
+        let level = statusbar::logging::parse_level(cli.log_level.as_deref().unwrap_or("WARNING"));
+        statusbar::logging::configure_logging(level, None);
+    }
     match cli.command {
         Some(Command::TestUsb {
             fmt,
@@ -395,6 +404,14 @@ fn main() -> ExitCode {
             tool, event, url, ..
         }) => {
             run_hook(tool, event.as_deref(), url.as_deref());
+            ExitCode::SUCCESS
+        }
+        Some(Command::Diagnose) => {
+            statusbar::diagnose::run_diagnose_all();
+            ExitCode::SUCCESS
+        }
+        Some(Command::DiagnoseAgy) => {
+            statusbar::diagnose::run_diagnose_agy();
             ExitCode::SUCCESS
         }
         Some(Command::InstallHooks) => report_hooks(
