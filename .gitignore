@@ -20,3 +20,4 @@ Thumbs.db
 *.bak
 .vscode/
 .idea/
+coverage.xml
