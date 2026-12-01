@@ -1,15 +1,13 @@
-"""Single-Agent Deep HUD: one tool in full detail, peers summarized in the prompt bar.
+"""Single-Agent Deep HUD: one tool in full detail.
 
 Vertical structure (480x480, 12px side gutters, right edge at x=468):
 
     header      sprite + "<TOOL> CLI" + clock
     ENV         model | version | hooks
-    PWD         cwd | branch | +modified            (optional)
     CONTEXT     label + [bar]                        (optional)
     5H / WK     two quota rows, each label + [bar]
     activity    spinner "Deliberating" | quote | idle state
-    ecosystem   P/Sk/Ag/MCP, TOK, USD                (optional, clipped at y=382)
-    prompt      "> █" + peer tools          (y=394)
+    ecosystem   P/Sk/Ag/MCP, TOK, USD                (optional, clipped at y=422)
     status      ">> mode·fps" + telemetry   (y=436)
 """
 
@@ -40,7 +38,6 @@ from statusbar.renderer.layouts.terminal.palette import BADGE_NAMES, TerminalPal
 from statusbar.renderer.layouts.terminal.pixels import (
     bar_colors,
     draw_pixel_bar,
-    draw_pixel_diamond,
     draw_pixel_spinner,
     draw_pixel_sprite,
 )
@@ -48,20 +45,13 @@ from statusbar.renderer.themes import RGB, load_font
 from statusbar.renderer.widgets import draw_text_clipped, to_single_line
 
 RIGHT = 468
-ECO_BOTTOM = 382
+ECO_BOTTOM = 422
 
 IDLE_QUOTES: tuple[tuple[str, str], ...] = (
     ("Make it work, make it right, make it fast.", "Kent Beck"),
     ("Simplicity is prerequisite for reliability.", "Edsger Dijkstra"),
     ("First, solve the problem. Then, write code.", "John Johnson"),
 )
-
-_CONN_SHORT = {
-    ConnectionState.online: "ok",
-    ConnectionState.stale: "stale",
-    ConnectionState.offline: "off",
-    ConnectionState.unconfigured: "off",
-}
 
 Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
 
@@ -125,7 +115,6 @@ class _Hud:
 
 def render_single_hud(
     focus_tid: ToolId,
-    enabled: list[ToolId],
     tools: dict[ToolId, ToolStatus],
     telemetry: SystemTelemetry,
     profile: DashboardProfile,
@@ -149,7 +138,7 @@ def render_single_hud(
     _draw_header(hud, focus_tid)
     _draw_env_row(hud, status)
 
-    y = _draw_pwd_row(hud, details, 60)
+    y = 60
     hud.divider(y)
     y += 6
 
@@ -172,8 +161,6 @@ def render_single_hud(
     y += 56
 
     _draw_ecosystem(hud, details, y)
-    hud.divider(386)
-    _draw_prompt_bar(hud, focus_tid, enabled, tools)
     hud.divider(426)
     _draw_status_line(hud, telemetry)
     return img
@@ -225,26 +212,6 @@ def _draw_env_row(hud: _Hud, status: ToolStatus) -> None:
             fill=pal.blue_label,
             max_width=max(20, RIGHT - env_x),
         )
-
-
-def _draw_pwd_row(hud: _Hud, details: ToolDetails, y: int) -> int:
-    """`◆ PWD: <cwd> | <branch> | +N` — only when workspace info exists."""
-    if not (details.cwd_name or details.git_branch):
-        return y
-    draw, pal, f = hud.draw, hud.pal, hud.fonts
-    draw_pixel_diamond(draw, 17, y + 10, pal.cyan_label)
-    draw.text((27, y), "PWD:", font=f.md_bold, fill=pal.cyan_label)
-    parts: list[str] = []
-    if details.cwd_name:
-        parts.append(to_single_line(details.cwd_name))
-    if details.git_branch:
-        parts.append(to_single_line(details.git_branch))
-    if details.git_modified is not None:
-        parts.append(f"+{details.git_modified}")
-    draw_text_clipped(
-        draw, (74, y), " | ".join(parts), font=f.md, fill=pal.text, max_width=RIGHT - 74
-    )
-    return y + 26
 
 
 def _draw_context(hud: _Hud, details: ToolDetails, y: int) -> int:
@@ -448,37 +415,6 @@ def _draw_ecosystem(hud: _Hud, details: ToolDetails, y: int) -> None:
             fill=pal.gold_label,
             max_width=RIGHT - 60,
         )
-
-
-def _draw_prompt_bar(
-    hud: _Hud,
-    focus_tid: ToolId,
-    enabled: list[ToolId],
-    tools: dict[ToolId, ToolStatus],
-) -> None:
-    """`> █ cursor 77% | antigravity off` — blinking cursor + peer tool summary."""
-    draw, pal, f = hud.draw, hud.pal, hud.fonts
-    draw.text((12, 394), ">", font=f.md_bold, fill=pal.muted)
-    if (not hud.is_thinking) or (hud.anim_tick % 2 == 0):
-        draw.rectangle([28, 395, 38, 415], fill=pal.text)
-    else:
-        draw.rectangle([28, 395, 38, 415], outline=pal.secondary, width=1)
-
-    peer_parts: list[str] = []
-    for pid in (tid for tid in enabled if tid != focus_tid):
-        pst = tools.get(pid) or ToolStatus.default_for(pid)
-        if pst.primary_quota and pst.primary_quota.used_percent is not None:
-            peer_parts.append(f"{BADGE_NAMES[pid]} {pst.primary_quota.used_percent:.0f}%")
-        else:
-            peer_parts.append(f"{BADGE_NAMES[pid]} {_CONN_SHORT[pst.connection]}")
-    draw_text_clipped(
-        draw,
-        (47, 395),
-        " | ".join(peer_parts) if peer_parts else "single focus",
-        font=f.md,
-        fill=pal.secondary,
-        max_width=RIGHT - 47,
-    )
 
 
 def _draw_status_line(hud: _Hud, telemetry: SystemTelemetry) -> None:

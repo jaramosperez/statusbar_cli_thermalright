@@ -11,10 +11,13 @@ use crate::models::{
     TerminalViewMode, ThemeMode, ToolId, ToolStatus,
 };
 use crate::renderer::pixels::{
-    bar_colors, draw_hline, draw_pixel_bar, draw_pixel_diamond, draw_pixel_spinner,
-    draw_pixel_sprite, draw_vline, fill_rect, outline_rect, to_single_line, Color, FontEngine,
-    TerminalPalette, DARK_CLI, WHITE_CLI,
+    bar_colors, draw_hline, draw_pixel_bar, draw_pixel_spinner, draw_pixel_sprite, draw_vline,
+    fill_rect, outline_rect, to_single_line, Color, FontEngine, TerminalPalette, DARK_CLI,
+    WHITE_CLI,
 };
+
+/// Lowest y the optional ecosystem rows (P/Sk/MCP, TOK, USD) may use.
+const ECO_BOTTOM: i32 = 422;
 
 const IDLE_QUOTES: [(&str, &str); 3] = [
     ("Make it work, make it right, make it fast.", "Kent Beck"),
@@ -207,7 +210,7 @@ pub fn render_terminal_at(
     let enabled: Vec<ToolId> = profile.enabled_tools.iter().copied().take(3).collect();
     if let Some(focus_tid) = select_single_focus_tool(&enabled, tools, profile, now) {
         render_single_hud(
-            fonts, focus_tid, &enabled, tools, telemetry, profile, anim_tick, pal, now,
+            fonts, focus_tid, tools, telemetry, profile, anim_tick, pal, now,
         )
     } else {
         render_multi_cli(
@@ -220,7 +223,6 @@ pub fn render_terminal_at(
 fn render_single_hud(
     fonts: &FontEngine,
     focus_tid: ToolId,
-    enabled: &[ToolId],
     tools: &BTreeMap<ToolId, ToolStatus>,
     telemetry: &SystemTelemetry,
     profile: &DashboardProfile,
@@ -308,33 +310,6 @@ fn render_single_hud(
     }
 
     let mut y = 60;
-
-    // 3. PWD row (only when available)
-    if details.cwd_name.is_some() || details.git_branch.is_some() {
-        draw_pixel_diamond(&mut img, 17, y + 10, pal.cyan_label);
-        fonts.draw_text(&mut img, 27, y, "PWD:", 18.0, true, pal.cyan_label);
-        let mut pwd_parts = Vec::new();
-        if let Some(c) = details.cwd_name.as_deref() {
-            pwd_parts.push(to_single_line(c));
-        }
-        if let Some(b) = details.git_branch.as_deref() {
-            pwd_parts.push(to_single_line(b));
-        }
-        if let Some(m) = details.git_modified {
-            pwd_parts.push(format!("+{m}"));
-        }
-        fonts.draw_text_clipped(
-            &mut img,
-            74,
-            y,
-            &pwd_parts.join(" | "),
-            18.0,
-            false,
-            pal.text,
-            468 - 74,
-        );
-        y += 26;
-    }
 
     draw_hline(&mut img, 12, 468, y, pal.divider);
     y += 6;
@@ -573,11 +548,11 @@ fn render_single_hud(
     .iter()
     .any(Option::is_some);
 
-    if (!eco_parts.is_empty() || has_tokens || has_usd) && y + 24 <= 382 {
+    if (!eco_parts.is_empty() || has_tokens || has_usd) && y + 24 <= ECO_BOTTOM {
         draw_hline(&mut img, 12, 468, y, pal.divider);
         y += 6;
 
-        if !eco_parts.is_empty() && y + 20 <= 382 {
+        if !eco_parts.is_empty() && y + 20 <= ECO_BOTTOM {
             fill_rect(&mut img, 14, y + 5, 22, y + 13, pal.purple);
             fonts.draw_text_clipped(
                 &mut img,
@@ -592,7 +567,7 @@ fn render_single_hud(
             y += 24;
         }
 
-        if has_tokens && y + 22 <= 382 {
+        if has_tokens && y + 22 <= ECO_BOTTOM {
             fonts.draw_text(&mut img, 12, y, "TOK:", 18.0, true, pal.bar_green);
             let mut tp = Vec::new();
             if details.tokens_session.unwrap_or(0) > 0 {
@@ -617,7 +592,7 @@ fn render_single_hud(
             y += 26;
         }
 
-        if has_usd && y + 22 <= 382 {
+        if has_usd && y + 22 <= ECO_BOTTOM {
             fonts.draw_text(&mut img, 12, y, "USD:", 18.0, true, pal.secondary);
             let mut cp = Vec::new();
             if let Some(v) = details.cost_session_usd {
@@ -642,50 +617,7 @@ fn render_single_hud(
         }
     }
 
-    // 8. Anchored Bottom: Prompt + Peers + PC Telemetry
-    draw_hline(&mut img, 12, 468, 386, pal.divider);
-    fonts.draw_text(&mut img, 12, 394, ">", 18.0, true, pal.muted);
-    let cursor_solid = !is_thinking || anim_tick.is_multiple_of(2);
-    if cursor_solid {
-        fill_rect(&mut img, 28, 395, 38, 415, pal.text);
-    } else {
-        outline_rect(&mut img, 28, 395, 38, 415, pal.secondary);
-    }
-
-    let mut peer_parts = Vec::new();
-    for &pid in enabled {
-        if pid == focus_tid {
-            continue;
-        }
-        let p_def = ToolStatus::default_for(pid);
-        let pst = tools.get(&pid).unwrap_or(&p_def);
-        if let Some(pct) = pst.primary_quota.as_ref().and_then(|q| q.used_percent) {
-            peer_parts.push(format!("{} {pct:.0}%", pid.badge_name()));
-        } else {
-            let short = match pst.connection {
-                ConnectionState::Online => "ok",
-                ConnectionState::Stale => "stale",
-                ConnectionState::Offline | ConnectionState::Unconfigured => "off",
-            };
-            peer_parts.push(format!("{} {short}", pid.badge_name()));
-        }
-    }
-    let peer_txt = if peer_parts.is_empty() {
-        "single focus".to_string()
-    } else {
-        peer_parts.join(" | ")
-    };
-    fonts.draw_text_clipped(
-        &mut img,
-        47,
-        395,
-        &peer_txt,
-        18.0,
-        false,
-        pal.secondary,
-        468 - 47,
-    );
-
+    // 8. Anchored Bottom: PC Telemetry
     draw_hline(&mut img, 12, 468, 426, pal.divider);
     let fps = if is_thinking {
         profile.active_fps
