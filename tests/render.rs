@@ -68,3 +68,23 @@ fn thinking_animation_changes_frames_between_ticks() {
         "spinner/dots should animate while thinking"
     );
 }
+
+#[test]
+fn every_layout_renders_with_no_enabled_tools() {
+    let renderer = CanvasRenderer::new();
+    let now = Utc.with_ymd_and_hms(2026, 11, 30, 15, 7, 42).unwrap();
+    for layout in [
+        LayoutMode::Terminal,
+        LayoutMode::Overview,
+        LayoutMode::Focus,
+        LayoutMode::Hybrid,
+    ] {
+        let profile = DashboardProfile {
+            layout,
+            enabled_tools: vec![],
+            ..Default::default()
+        };
+        let img = renderer.render_at(&tools(false), &SystemTelemetry::default(), &profile, 0, now);
+        assert_eq!(img.dimensions(), (480, 480), "{layout:?}");
+    }
+}

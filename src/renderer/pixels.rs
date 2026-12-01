@@ -270,10 +270,48 @@ pub fn draw_pixel_bar(
     (fill_col, dim_col)
 }
 
+/// Font family/weight, matching Python `themes.load_font(bold=..., mono=...)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Face {
+    Mono,
+    MonoBold,
+    Sans,
+    SansBold,
+}
+
+impl Face {
+    pub fn mono(bold: bool) -> Self {
+        if bold {
+            Face::MonoBold
+        } else {
+            Face::Mono
+        }
+    }
+
+    pub fn sans(bold: bool) -> Self {
+        if bold {
+            Face::SansBold
+        } else {
+            Face::Sans
+        }
+    }
+}
+
+/// Ink bounds of a string drawn at (0, 0), like Pillow `draw.textbbox((0, 0), ...)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextBox {
+    pub x0: i32,
+    pub y0: i32,
+    pub x1: i32,
+    pub y1: i32,
+}
+
 #[derive(Clone)]
 pub struct FontEngine {
-    regular: Option<FontArc>,
-    bold: Option<FontArc>,
+    mono: Option<FontArc>,
+    mono_bold: Option<FontArc>,
+    sans: Option<FontArc>,
+    sans_bold: Option<FontArc>,
 }
 
 impl Default for FontEngine {
@@ -283,45 +321,102 @@ impl Default for FontEngine {
 }
 
 impl FontEngine {
+    /// Same candidate order as Python `themes._FONT_CANDIDATES`.
     pub fn load() -> Self {
-        let reg_candidates = [
+        let mono = load_first_font(&[
             r"C:\Windows\Fonts\CascadiaMono.ttf",
             r"C:\Windows\Fonts\consola.ttf",
             r"C:\Windows\Fonts\cour.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-        ];
-        let bold_candidates = [
+        ]);
+        let mono_bold = load_first_font(&[
             r"C:\Windows\Fonts\consolab.ttf",
             r"C:\Windows\Fonts\CascadiaMono.ttf",
             r"C:\Windows\Fonts\courbd.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
-        ];
-
-        let regular = load_first_font(&reg_candidates);
-        let bold = load_first_font(&bold_candidates).or_else(|| regular.clone());
-        Self { regular, bold }
+        ]);
+        let sans = load_first_font(&[
+            r"C:\Windows\Fonts\segoeui.ttf",
+            r"C:\Windows\Fonts\arial.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ]);
+        let sans_bold = load_first_font(&[
+            r"C:\Windows\Fonts\segoeuib.ttf",
+            r"C:\Windows\Fonts\arialbd.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ]);
+        Self {
+            mono,
+            mono_bold,
+            sans,
+            sans_bold,
+        }
     }
 
-    fn font(&self, bold: bool) -> Option<&FontArc> {
-        if bold {
-            self.bold.as_ref().or(self.regular.as_ref())
-        } else {
-            self.regular.as_ref()
-        }
+    fn face(&self, face: Face) -> Option<&FontArc> {
+        let primary = match face {
+            Face::Mono => &self.mono,
+            Face::MonoBold => &self.mono_bold,
+            Face::Sans => &self.sans,
+            Face::SansBold => &self.sans_bold,
+        };
+        primary
+            .as_ref()
+            .or(self.mono.as_ref())
+            .or(self.sans.as_ref())
     }
 
     /// Text width in pixels, truncated like Python's `int(draw.textlength(...))`.
     pub fn measure_text(&self, text: &str, px: f32, bold: bool) -> i32 {
-        self.measure_text_f(text, px, bold) as i32
+        self.measure_face(text, px, Face::mono(bold)) as i32
+    }
+
+    /// Exact text width (Pillow `textlength`) in the monospace face.
+    pub fn measure_text_f(&self, text: &str, px: f32, bold: bool) -> f32 {
+        self.measure_face(text, px, Face::mono(bold))
+    }
+
+    /// Pillow `textbbox((0, 0), text)`: x0 = min(0, ink left), x1 = max(advance, ink
+    /// right), y0/y1 = ink top/bottom measured from the ascender line.
+    pub fn text_bbox(&self, text: &str, px: f32, face: Face) -> TextBox {
+        let line = to_single_line(text);
+        let mut bb = TextBox {
+            x0: 0,
+            y0: i32::MAX,
+            x1: self.measure_face(&line, px, face) as i32,
+            y1: i32::MIN,
+        };
+        if let Some(font) = self.face(face) {
+            let scale = pillow_scale(font, px);
+            let scaled = font.as_scaled(scale);
+            let baseline = scaled.ascent().ceil();
+            let mut cursor_x = 0.0f32;
+            for ch in line.chars() {
+                let gid = scaled.glyph_id(ch);
+                let glyph = gid.with_scale_and_position(scale, ab_glyph::point(cursor_x, baseline));
+                if let Some(outlined) = font.outline_glyph(glyph) {
+                    let r = outlined.px_bounds();
+                    bb.x0 = bb.x0.min(r.min.x as i32);
+                    bb.x1 = bb.x1.max(r.max.x as i32);
+                    bb.y0 = bb.y0.min(r.min.y as i32);
+                    bb.y1 = bb.y1.max(r.max.y as i32);
+                }
+                cursor_x += scaled.h_advance(gid).round();
+            }
+        }
+        if bb.y0 > bb.y1 {
+            (bb.y0, bb.y1) = (0, 0);
+        }
+        bb
     }
 
     /// Exact text width (Pillow `textlength`): sum of whole-pixel advances.
-    pub fn measure_text_f(&self, text: &str, px: f32, bold: bool) -> f32 {
+    pub fn measure_face(&self, text: &str, px: f32, face: Face) -> f32 {
         let line = to_single_line(text);
         if line.is_empty() {
             return 0.0;
         }
-        if let Some(font) = self.font(bold) {
+        if let Some(font) = self.face(face) {
             let scaled = font.as_scaled(pillow_scale(font, px));
             line.chars()
                 .map(|ch| scaled.h_advance(scaled.glyph_id(ch)).round())
@@ -343,11 +438,26 @@ impl FontEngine {
         bold: bool,
         color: Color,
     ) {
+        self.draw_face(img, x, y, text, px, Face::mono(bold), color);
+    }
+
+    /// Draw text with Pillow's default anchor "la" (y is the ascender line).
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_face(
+        &self,
+        img: &mut RgbImage,
+        x: i32,
+        y: i32,
+        text: &str,
+        px: f32,
+        face: Face,
+        color: Color,
+    ) {
         let line = to_single_line(text);
         if line.is_empty() {
             return;
         }
-        if let Some(font) = self.font(bold) {
+        if let Some(font) = self.face(face) {
             let scale = pillow_scale(font, px);
             let scaled = font.as_scaled(scale);
             // Pillow's default anchor "la": y is the ascender line, baseline = y + ascent.
@@ -399,10 +509,26 @@ impl FontEngine {
         color: Color,
         max_width: i32,
     ) {
+        self.draw_face_clipped(img, x, y, text, px, Face::mono(bold), color, max_width);
+    }
+
+    /// Port of Python `widgets.draw_text_clipped`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_face_clipped(
+        &self,
+        img: &mut RgbImage,
+        x: i32,
+        y: i32,
+        text: &str,
+        px: f32,
+        face: Face,
+        color: Color,
+        max_width: i32,
+    ) {
         let candidate = clip_with_ellipsis(&to_single_line(text), max_width as f32, |t| {
-            self.measure_text_f(t, px, bold)
+            self.measure_face(t, px, face)
         });
-        self.draw_text(img, x, y, &candidate, px, bold, color);
+        self.draw_face(img, x, y, &candidate, px, face, color);
     }
 }
 

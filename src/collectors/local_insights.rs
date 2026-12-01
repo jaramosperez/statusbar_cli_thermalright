@@ -42,10 +42,11 @@ pub fn format_compact_tokens(count: Option<u64>) -> String {
     }
 }
 
+/// Port of Python `collectors.base.format_countdown`.
 pub fn format_countdown(resets_at: DateTime<Utc>, now: DateTime<Utc>) -> String {
     let secs = (resets_at - now).num_seconds();
     if secs <= 0 {
-        return "now".to_string();
+        return "Resetting".to_string();
     }
     let days = secs / 86400;
     let hours = (secs % 86400) / 3600;
@@ -53,9 +54,39 @@ pub fn format_countdown(resets_at: DateTime<Utc>, now: DateTime<Utc>) -> String 
     if days > 0 {
         format!("{days}d {hours}h")
     } else if hours > 0 {
-        format!("{hours}h {mins}m")
+        format!("{hours}h {mins:02}m")
+    } else if mins > 0 {
+        format!("{mins}m")
     } else {
-        format!("{}m", mins.max(1))
+        format!("{secs}s")
+    }
+}
+
+#[cfg(test)]
+mod countdown_tests {
+    use super::format_countdown;
+    use chrono::{Duration, TimeZone, Utc};
+
+    #[test]
+    fn matches_python_format_countdown() {
+        let now = Utc.with_ymd_and_hms(2026, 11, 30, 15, 7, 42).unwrap();
+        // Expected strings produced by Python statusbar.collectors.base.format_countdown.
+        for (secs, want) in [
+            (-5, "Resetting"),
+            (0, "Resetting"),
+            (42, "42s"),
+            (60, "1m"),
+            (59 * 60 + 59, "59m"),
+            (3600 + 5 * 60, "1h 05m"),
+            (2 * 3600 + 13 * 60, "2h 13m"),
+            (86400 * 4 + 6 * 3600 + 59, "4d 6h"),
+        ] {
+            assert_eq!(
+                format_countdown(now + Duration::seconds(secs), now),
+                want,
+                "{secs}s"
+            );
+        }
     }
 }
 

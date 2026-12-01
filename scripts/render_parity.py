@@ -32,10 +32,10 @@ class _FrozenDatetime(datetime):
 
 
 def _freeze_python_clock() -> None:
-    import statusbar.renderer.layouts.terminal  # noqa: F401  (load submodules first)
+    import statusbar.renderer.canvas  # noqa: F401  (load every layout module first)
 
     for name, mod in list(sys.modules.items()):
-        if name.startswith("statusbar.renderer.layouts.terminal") and hasattr(mod, "datetime"):
+        if name.startswith("statusbar.renderer.layouts") and hasattr(mod, "datetime"):
             mod.datetime = _FrozenDatetime
 
 
@@ -150,7 +150,14 @@ def _tool_scenarios() -> dict[str, dict]:
 
 
 def render_python(out: Path) -> list[dict]:
-    from statusbar.models import DashboardProfile, SystemTelemetry, TerminalViewMode, ThemeMode
+    from statusbar.models import (
+        DashboardProfile,
+        LayoutMode,
+        OutputMode,
+        SystemTelemetry,
+        TerminalViewMode,
+        ThemeMode,
+    )
     from statusbar.renderer.canvas import CanvasRenderer
 
     _freeze_python_clock()
@@ -160,15 +167,27 @@ def render_python(out: Path) -> list[dict]:
     renderer = CanvasRenderer()
     (out / "py").mkdir(parents=True, exist_ok=True)
     scenarios = []
+    variants = [(LayoutMode.terminal, v) for v in (TerminalViewMode.auto, TerminalViewMode.multi)]
+    variants += [(m, TerminalViewMode.auto) for m in (
+        LayoutMode.overview, LayoutMode.focus, LayoutMode.hybrid
+    )]
     for sname, tools in _tool_scenarios().items():
         for theme in (ThemeMode.dark, ThemeMode.white):
-            for view in (TerminalViewMode.auto, TerminalViewMode.multi):
+            for layout, view in variants:
                 profile = DashboardProfile(
+                    layout=layout,
                     theme=theme,
                     terminal_view=view,
                     show_terminal_quote=(sname == "idle_online_cached"),
+                    output_mode=(
+                        OutputMode.direct_hardware
+                        if sname == "two_thinking_mixed"
+                        else OutputMode.trcc_coexist
+                    ),
+                    show_pc_telemetry=(sname != "all_default" or theme == ThemeMode.dark),
                 )
-                name = f"{sname}__{theme.value}__{view.value}"
+                suffix = view.value if layout == LayoutMode.terminal else layout.value
+                name = f"{sname}__{theme.value}__{suffix}"
                 renderer.render(tools, telemetry, profile, anim_tick=1).save(
                     out / "py" / f"{name}.png"
                 )
