@@ -98,7 +98,7 @@ pub fn encode_frame_payload(
             let raw = rgb.as_raw();
             let mut buf = Vec::with_capacity((raw.len() / 3) * 2);
             let le = fmt == UsbFrameFormat::Rgb565;
-            for px in raw.chunks_exact(3) {
+            for px in raw.as_chunks::<3>().0 {
                 let r = px[0] as u16;
                 let g = px[1] as u16;
                 let b = px[2] as u16;

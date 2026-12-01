@@ -45,3 +45,47 @@ jobs:
           name: coverage-xml
           path: coverage.xml
           if-no-files-found: ignore
+
+  rust:
+    name: Rust port (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: rustfmt
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests (incl. Python compatibility fixtures)
+        run: cargo test
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install Python deps
+        run: |
+          uv python install
+          uv sync --locked --dev
+
+      - name: Render parity vs Python
+        run: uv run python scripts/render_parity.py --out render-parity
+
+      - name: Upload side-by-side renders
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: render-parity
+          path: render-parity/side
+          if-no-files-found: ignore

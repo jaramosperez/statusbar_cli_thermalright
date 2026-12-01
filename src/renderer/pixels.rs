@@ -310,30 +310,29 @@ impl FontEngine {
         }
     }
 
+    /// Text width in pixels, truncated like Python's `int(draw.textlength(...))`.
     pub fn measure_text(&self, text: &str, px: f32, bold: bool) -> i32 {
+        self.measure_text_f(text, px, bold) as i32
+    }
+
+    /// Exact text width (Pillow `textlength`): sum of whole-pixel advances.
+    pub fn measure_text_f(&self, text: &str, px: f32, bold: bool) -> f32 {
         let line = to_single_line(text);
         if line.is_empty() {
-            return 0;
+            return 0.0;
         }
         if let Some(font) = self.font(bold) {
-            let scaled = font.as_scaled(PxScale::from(px));
-            let mut width = 0.0f32;
-            let mut prev = None;
-            for ch in line.chars() {
-                let gid = scaled.glyph_id(ch);
-                if let Some(p) = prev {
-                    width += scaled.kern(p, gid);
-                }
-                width += scaled.h_advance(gid);
-                prev = Some(gid);
-            }
-            width.ceil() as i32
+            let scaled = font.as_scaled(pillow_scale(font, px));
+            line.chars()
+                .map(|ch| scaled.h_advance(scaled.glyph_id(ch)).round())
+                .sum()
         } else {
-            let step = (px * 0.62).round().max(4.0) as i32;
-            (line.chars().count() as i32) * step
+            let step = (px * 0.62).round().max(4.0);
+            line.chars().count() as f32 * step
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_text(
         &self,
         img: &mut RgbImage,
@@ -349,19 +348,14 @@ impl FontEngine {
             return;
         }
         if let Some(font) = self.font(bold) {
-            let scaled = font.as_scaled(PxScale::from(px));
-            let baseline = y as f32 + scaled.ascent();
+            let scale = pillow_scale(font, px);
+            let scaled = font.as_scaled(scale);
+            // Pillow's default anchor "la": y is the ascender line, baseline = y + ascent.
+            let baseline = (y as f32 + scaled.ascent()).ceil();
             let mut cursor_x = x as f32;
-            let mut prev = None;
             for ch in line.chars() {
                 let gid = scaled.glyph_id(ch);
-                if let Some(p) = prev {
-                    cursor_x += scaled.kern(p, gid);
-                }
-                let glyph = gid.with_scale_and_position(
-                    PxScale::from(px),
-                    ab_glyph::point(cursor_x, baseline),
-                );
+                let glyph = gid.with_scale_and_position(scale, ab_glyph::point(cursor_x, baseline));
                 if let Some(outlined) = font.outline_glyph(glyph) {
                     let bounds = outlined.px_bounds();
                     outlined.draw(|gx, gy, cov| {
@@ -385,8 +379,8 @@ impl FontEngine {
                         }
                     });
                 }
-                cursor_x += scaled.h_advance(gid);
-                prev = Some(gid);
+                // Hinted fonts advance in whole pixels in FreeType/Pillow.
+                cursor_x += scaled.h_advance(gid).round();
             }
         } else {
             draw_bitmap_fallback(img, x, y, &line, px, color);
@@ -405,24 +399,35 @@ impl FontEngine {
         color: Color,
         max_width: i32,
     ) {
-        let clean = to_single_line(text);
-        if clean.is_empty() || max_width <= 4 {
-            return;
-        }
-        if self.measure_text(&clean, px, bold) <= max_width {
-            self.draw_text(img, x, y, &clean, px, bold, color);
-            return;
-        }
-        let mut chars: Vec<char> = clean.chars().collect();
-        while !chars.is_empty() {
-            chars.pop();
-            let candidate: String = chars.iter().collect::<String>() + "...";
-            if self.measure_text(&candidate, px, bold) <= max_width {
-                self.draw_text(img, x, y, &candidate, px, bold, color);
-                return;
-            }
-        }
+        let candidate = clip_with_ellipsis(&to_single_line(text), max_width as f32, |t| {
+            self.measure_text_f(t, px, bold)
+        });
+        self.draw_text(img, x, y, &candidate, px, bold, color);
     }
+}
+
+/// Pillow's `ImageFont.truetype(size=N)` makes the em box N pixels tall, while ab_glyph's
+/// `PxScale` is the ascent-to-descent height. Convert so glyphs match Pillow's size.
+fn pillow_scale(font: &FontArc, px: f32) -> PxScale {
+    match font.units_per_em() {
+        Some(upem) if upem > 0.0 => PxScale::from(px * font.height_unscaled() / upem),
+        _ => PxScale::from(px),
+    }
+}
+
+/// Port of Python `widgets.draw_text_clipped`: while too wide, drop two characters and
+/// append "…" (so later rounds replace the previous ellipsis plus one character).
+pub fn clip_with_ellipsis(text: &str, max_width: f32, measure: impl Fn(&str) -> f32) -> String {
+    let mut candidate: Vec<char> = text.chars().collect();
+    while !candidate.is_empty() && measure(&candidate.iter().collect::<String>()) > max_width {
+        if candidate.len() <= 2 {
+            candidate.truncate(1);
+            break;
+        }
+        candidate.truncate(candidate.len() - 2);
+        candidate.push('…');
+    }
+    candidate.into_iter().collect()
 }
 
 fn load_first_font(candidates: &[&str]) -> Option<FontArc> {
@@ -449,5 +454,32 @@ fn draw_bitmap_fallback(img: &mut RgbImage, x: i32, y: i32, text: &str, px: f32,
         }
         // Simple crisp rectangular fallback block per visible glyph
         fill_rect(img, cx, y + scale, cx + 4 * scale, y + 7 * scale, color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clip_with_ellipsis_matches_python_algorithm() {
+        // Truth table produced by Python widgets.draw_text_clipped with 10 px per char.
+        let measure = |t: &str| t.chars().count() as f32 * 10.0;
+        for (text, max_w, want) in [
+            ("statusbar", 200.0, "statusbar"),
+            ("statusbar", 90.0, "statusbar"),
+            ("statusbar", 50.0, "stat…"),
+            ("statusbar", 25.0, "s…"),
+            ("ab", 5.0, "a"),
+            ("abc", 5.0, "a"),
+            ("", 10.0, ""),
+            ("ñandú-ü", 40.0, "ñan…"),
+        ] {
+            assert_eq!(
+                clip_with_ellipsis(text, max_w, measure),
+                want,
+                "{text:?} @ {max_w}"
+            );
+        }
     }
 }

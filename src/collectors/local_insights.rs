@@ -22,8 +22,9 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 type GitTuple = (Option<String>, Option<String>, Option<u32>);
 
 static GIT_CACHE: OnceLock<Mutex<HashMap<String, (Instant, GitTuple)>>> = OnceLock::new();
-static ECO_CACHE: OnceLock<Mutex<HashMap<(ToolId, String), (Instant, EcosystemCounts)>>> =
-    OnceLock::new();
+type EcoCache = HashMap<(ToolId, String), (Instant, EcosystemCounts)>;
+
+static ECO_CACHE: OnceLock<Mutex<EcoCache>> = OnceLock::new();
 static VERSION_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
 
 pub fn format_compact_tokens(count: Option<u64>) -> String {
@@ -749,7 +750,7 @@ pub fn inspect_antigravity_transcript_usage(
             }
         }
     }
-    transcript_files.sort_by(|a, b| b.0.cmp(&a.0));
+    transcript_files.sort_by_key(|f| std::cmp::Reverse(f.0));
 
     let chosen_active = active_transcript
         .filter(|p| p.is_file())

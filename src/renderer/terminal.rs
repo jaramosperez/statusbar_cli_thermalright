@@ -187,11 +187,23 @@ pub fn render_terminal(
     profile: &DashboardProfile,
     anim_tick: u64,
 ) -> RgbImage {
+    render_terminal_at(fonts, tools, telemetry, profile, anim_tick, Utc::now())
+}
+
+/// Render at a fixed instant. The header clock is `now` in the local time zone, so a
+/// frozen `now` makes the whole frame deterministic (used by tests and comparisons).
+pub fn render_terminal_at(
+    fonts: &FontEngine,
+    tools: &BTreeMap<ToolId, ToolStatus>,
+    telemetry: &SystemTelemetry,
+    profile: &DashboardProfile,
+    anim_tick: u64,
+    now: DateTime<Utc>,
+) -> RgbImage {
     let pal = match profile.theme {
         ThemeMode::White => &WHITE_CLI,
         ThemeMode::Dark => &DARK_CLI,
     };
-    let now = Utc::now();
     let enabled: Vec<ToolId> = profile.enabled_tools.iter().copied().take(3).collect();
     if let Some(focus_tid) = select_single_focus_tool(&enabled, tools, profile, now) {
         render_single_hud(
@@ -224,7 +236,7 @@ fn render_single_hud(
     let accent = pal.badge_bg(focus_tid);
 
     // 1. Header
-    let local_clock = Local::now().format("%H:%M").to_string();
+    let local_clock = now.with_timezone(&Local).format("%H:%M").to_string();
     draw_hline(&mut img, 12, 22, 17, pal.divider);
     fonts.draw_text(&mut img, 26, 8, "|", 16.0, true, pal.muted);
     draw_pixel_sprite(&mut img, 39, 9, focus_tid, accent, 2);
@@ -730,7 +742,7 @@ fn render_multi_cli(
     now: DateTime<Utc>,
 ) -> RgbImage {
     let mut img = new_canvas(pal.bg);
-    let local_clock = Local::now().format("%H:%M").to_string();
+    let local_clock = now.with_timezone(&Local).format("%H:%M").to_string();
 
     fill_rect(&mut img, 12, 6, 132, 34, pal.pill_bg);
     fonts.draw_text(&mut img, 18, 11, ">", 16.0, true, pal.muted);
