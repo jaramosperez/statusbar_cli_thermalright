@@ -709,6 +709,7 @@ fn draw_now_playing(
 }
 
 /// Render the dashboard at a fixed instant (deterministic for tests).
+#[allow(clippy::too_many_arguments)]
 pub fn render_dashboard_at(
     fonts: &FontEngine,
     tools: &BTreeMap<ToolId, ToolStatus>,
