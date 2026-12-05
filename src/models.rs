@@ -601,6 +601,9 @@ pub struct StateSnapshot {
     /// OpenCode, Codex and Grok (Rust only; omitted when empty).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ai_apps: Vec<AiAppStatus>,
+    /// What is playing (dashboard only; the cover is never serialized).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now_playing: Option<NowPlaying>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

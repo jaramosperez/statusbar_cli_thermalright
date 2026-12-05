@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use statusbar::collectors::ToolCollector;
 use statusbar::engine::{Engine, EngineConfig};
 use statusbar::models::{
-    ActivityState, AiAppId, AiAppStatus, ConnectionState, OutputMode, SystemTelemetry, ToolId,
-    ToolStatus,
+    ActivityState, AiAppId, AiAppStatus, ConnectionState, NowPlaying, OutputMode, PlaybackState,
+    SystemTelemetry, ToolId, ToolStatus,
 };
 use statusbar::usb::{FrameTransport, UsbTransportError};
 
@@ -110,6 +110,18 @@ fn harness() -> Harness {
                 app: AiAppId::Codex,
                 ..Default::default()
             }]
+        })),
+        media: Some(Box::new(|| {
+            Some(NowPlaying {
+                app: "Spotify".into(),
+                title: "Track".into(),
+                artist: None,
+                state: PlaybackState::Playing,
+                position_sec: Some(1.0),
+                duration_sec: Some(2.0),
+                sampled_at: chrono::Utc::now(),
+                cover: Some(Arc::new(RgbImage::new(82, 82))),
+            })
         })),
         usb_factory: Box::new(move |_| {
             if *avail.lock().unwrap() {
@@ -274,6 +286,35 @@ fn ai_apps_reach_the_state_api_only_when_present() {
     assert!(state().get("ai_apps").is_none());
     h.engine.poll_collectors_once();
     assert_eq!(state()["ai_apps"][0]["app"], "codex");
+}
+
+#[test]
+fn now_playing_reaches_the_state_api_without_cover() {
+    let h = harness();
+    let c = client();
+    let state = || -> Value {
+        c.get(format!("{}/api/state", h.base))
+            .send()
+            .unwrap()
+            .json()
+            .unwrap()
+    };
+    h.engine.poll_collectors_once();
+    assert!(state().get("now_playing").is_none(), "terminal layout");
+    h.engine
+        .update_profile(&json!({"layout": "dashboard"}))
+        .unwrap();
+    h.engine.poll_collectors_once();
+    let np = state()["now_playing"].clone();
+    assert_eq!(np["title"], "Track");
+    assert!(np.get("cover").is_none());
+    assert_eq!(
+        c.get(format!("{}/api/frame.png", h.base))
+            .send()
+            .unwrap()
+            .status(),
+        200
+    );
 }
 
 #[test]
