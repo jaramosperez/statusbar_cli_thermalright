@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** El bloque `IA · CONTEXTO` del dashboard muestra las 3 aplicaciones de IA con actividad más reciente, entre Claude Code, Cursor, Antigravity, OpenCode (con el modelo local), Codex y Grok.
+**Goal:** Barras con color propio en el dashboard, y el bloque `IA · CONTEXTO` del dashboard muestra las 3 aplicaciones de IA con actividad más reciente, entre Claude Code, Cursor, Antigravity, OpenCode (con el modelo local), Codex y Grok.
 
 **Architecture:** Las aplicaciones nuevas no son `ToolId` (eso rompería la compatibilidad con Python, los hooks y `enabled_tools`). Se usa un modelo nuevo, `AiAppStatus`, y un recolector `AiAppsCollector` que el engine consulta cada `FAST_POLL` en el mismo hilo que la telemetría. El renderer recibe la lista mediante un método nuevo, `render_with_apps`; `render`/`render_at` delegan con una lista vacía, así ningún llamador existente cambia.
 
@@ -36,15 +36,55 @@ Grok no registra contexto usado: su barra de contexto queda en `--` (decisión y
 
 ## Review Focus
 
-1. Base de OpenCode bloqueada, ausente o con un esquema distinto: OpenCode no aparece, el resto sigue (Tarea 2).
-2. Strata u otro servidor apagado o lento: la consulta no frena el ciclo de 2 s más de 300 ms (Tarea 2).
-3. Codex sin sesión hoy ni ayer, o archivo a medio escribir (última línea cortada): no aparece o usa la última línea completa (Tarea 3).
-4. Reloj o marcas de tiempo en el futuro: no cuentan como "más reciente" para siempre (Tarea 1).
-5. JSON con campos faltantes o de otro tipo en cualquier fuente: el campo queda `None`, sin panic (Tareas 2–4).
+1. Base de OpenCode bloqueada, ausente o con un esquema distinto: OpenCode no aparece, el resto sigue (Tarea 3).
+2. Strata u otro servidor apagado o lento: la consulta no frena el ciclo de 2 s más de 300 ms (Tarea 3).
+3. Codex sin sesión hoy ni ayer, o archivo a medio escribir (última línea cortada): no aparece o usa la última línea completa (Tarea 4).
+4. Reloj o marcas de tiempo en el futuro: no cuentan como "más reciente" para siempre (Tarea 2).
+5. JSON con campos faltantes o de otro tipo en cualquier fuente: el campo queda `None`, sin panic (Tareas 3–5).
 
 ---
 
-### Task 1: Modelo, orden y dibujo de varias aplicaciones
+### Task 1: Color propio y degradado B3 en las barras del dashboard
+
+**Files:**
+- Modify: `src/renderer/dashboard.rs`, `tests/dashboard.rs`
+
+**Interfaces:**
+- Produces, en `dashboard.rs`:
+  - `pub fn tint_color(base: Color, i: i32, width: i32, pal: &TerminalPalette) -> Color`
+  - `fn draw_tinted_bar(img, x, y, width, height, percent: Option<f64>, base: Color, is_thinking: bool, anim_tick: u64, pal)`: mismo dibujo que `draw_pixel_bar` (relleno por columnas, puntos de 2×2 cada 3 px, barrido claro al pensar) con `tint_color` en lugar de `gradient_color`. Sin porcentaje: puntos en `bar_muted_dim`, como hoy.
+  - `draw_bracket_bar` gana `base: Color` y usa `draw_tinted_bar`. Las barras 5H/SEM también.
+  - `pub fn ai_color(row_kind, pal) -> Color` en la Tarea 2; aquí, Claude usa `badge_claude`.
+
+`tint_color` (posición `p = i / width`, enteros con la misma `mix` de `pixels.rs`, que se vuelve `pub(crate)`):
+- `dark = mix(pal.bg, base, 30 %)`
+- `p < 25 %`: `dark`
+- `25 % ≤ p < 80 %`: `dark → base`, lineal
+- `p ≥ 80 %`: `base → pal.text`, lineal hasta 35 % en `p = 100 %`
+
+Colores: CPU `blue_label`, GPU `purple`, RAM `cyan_label`, VRAM `pink_model`, 5H `bar_amber`, SEM `cyan_label`. El rótulo y el valor de la derecha usan el mismo color base (valor en `muted` si no hay dato). Puntos de la parte vacía: `dark`.
+
+- [ ] **Step 1: Pruebas que fallan**
+
+```rust
+#[test]
+fn tint_is_flat_to_25_then_ramps() {
+    let (pal, base, w) = (&DARK_CLI, DARK_CLI.purple, 400);
+    let dark = tint_color(base, 0, w, pal);
+    assert_eq!(tint_color(base, 99, w, pal), dark);
+    assert_ne!(tint_color(base, 100, w, pal), tint_color(base, 200, w, pal));
+    assert_eq!(tint_color(base, 320, w, pal), base);
+    assert_ne!(tint_color(base, 399, w, pal), base); // lighter than base at the end
+}
+```
+
+  Y cambiar `pc_bars_follow_telemetry`: el píxel de CPU (68,60) es `tint_color(DARK_CLI.blue_label, 0, 260, &DARK_CLI)`; GPU sin dato sigue en `bar_muted_dim`. En `claude_context_bar_and_thinking_animation`, el píxel (60,220) pasa a ser el tono de `badge_claude`.
+- [ ] **Step 2:** `cargo test --test dashboard` → FAIL.
+- [ ] **Step 3: Implementar.** `draw_pixel_bar` y la vista terminal no cambian.
+- [ ] **Step 4:** `cargo test`, `render_parity.py` → PASS.
+- [ ] **Step 5:** Commit `feat: per-bar colors with a progressive gradient on the dashboard`.
+
+### Task 2: Modelo, orden y dibujo de varias aplicaciones
 
 **Files:**
 - Modify: `src/models.rs`, `src/renderer/mod.rs`, `src/renderer/dashboard.rs`, `examples/render_scenarios.rs` (campo opcional `ai_apps`, `#[serde(default)]`), `tests/dashboard.rs`
@@ -89,7 +129,7 @@ Reglas de `select_ai_rows`:
 - Orden: momento descendente; empate por orden fijo Claude, OpenCode, Codex, Grok, Cursor, Antigravity. Se toman 3.
 
 Dibujo (bloques en y = 196, 256, 316):
-- Nombre en color: Claude `badge_claude`, OpenCode `cyan_label`, Codex `secondary`, Grok `pink_model`, Cursor `badge_cursor`, Antigravity `badge_antigravity`. App sin pensar ni actividad en 10 min: nombre en `muted`.
+- Nombre en color: Claude `badge_claude`, OpenCode verde agua (oscuro `[110, 220, 190]`, claro `[13, 148, 136]`, campo nuevo `teal` en `TerminalPalette`), Codex `secondary`, Grok `gold_label`, Cursor `badge_cursor`, Antigravity `badge_antigravity`. App sin pensar ni actividad en 10 min: nombre en `muted`.
 - Barra: contexto. App: `context_used_tokens / context_window * 100`, texto `41% 106K` con `format_compact_tokens`. Cursor y Antigravity: su `primary_quota`, texto con prefijo `cuota `.
 - Tercera línea: si hay `tok_per_sec` o `server`: `190 tok/s · Strata (local) · hace 2s` (`muted`, tok/s en `bar_green`, `hace` desde `last_activity_at`: `Ns`, `Nm`, `Nh`). Si no: las barras 5H/SEM de la etapa 1 con las cuotas de la fila.
 - Estado a la derecha: si piensa, `action` (o `pensando`) con `typed_prefix`; si no, `inactivo`.
@@ -129,8 +169,8 @@ fn app_context_bar_is_drawn_from_tokens() {
     oc.context_used_tokens = Some(131_072);
     oc.context_window = Some(262_144);
     let img = render_apps(&BTreeMap::new(), &[oc], 0);
-    assert_eq!(img.get_pixel(60, 220).0, DARK_CLI.bar_green);   // filled half
-    assert_eq!(img.get_pixel(300, 220).0, DARK_CLI.bar_green_dim); // empty half dot
+    assert_eq!(img.get_pixel(60, 220).0, tint_color(DARK_CLI.teal, 38, 310, &DARK_CLI)); // filled
+    assert_eq!(img.get_pixel(300, 220).0, tint_color(DARK_CLI.teal, 0, 310, &DARK_CLI)); // empty dot
 }
 ```
 
@@ -140,7 +180,7 @@ fn app_context_bar_is_drawn_from_tokens() {
 - [ ] **Step 4:** `cargo test`, `render_parity.py` → PASS.
 - [ ] **Step 5:** Commit `feat: rank and draw up to three AI apps on the dashboard`.
 
-### Task 2: OpenCode y modelo local
+### Task 3: OpenCode y modelo local
 
 **Files:**
 - Create: `src/collectors/opencode.rs`, `src/collectors/local_llm.rs`
@@ -216,7 +256,7 @@ fn only_local_servers() {
 - [ ] **Step 4:** `cargo test` → PASS.
 - [ ] **Step 5:** Commit `feat: OpenCode and local model status`.
 
-### Task 3: Codex
+### Task 4: Codex
 
 **Files:**
 - Create: `src/collectors/codex.rs`
@@ -270,7 +310,7 @@ fn latest_rollout_ignores_compressed_and_old_days() { /* tempdir: hoy/a.jsonl, h
 - [ ] **Step 4:** `cargo test` → PASS.
 - [ ] **Step 5:** Commit `feat: Codex context and quota from session rollouts`.
 
-### Task 4: Grok
+### Task 5: Grok
 
 **Files:**
 - Create: `src/collectors/grok.rs`
@@ -305,7 +345,7 @@ fn summary_and_credits() {
 - [ ] **Step 4:** `cargo test` → PASS.
 - [ ] **Step 5:** Commit `feat: Grok model, activity and weekly credits`.
 
-### Task 5: Recolector, engine y comprobación real
+### Task 6: Recolector, engine y comprobación real
 
 **Files:**
 - Create: `src/collectors/ai_apps.rs`
@@ -322,7 +362,7 @@ fn summary_and_credits() {
 - Codex: `read_codex`. Grok: `read_grok`.
 - Cada fuente aislada: un `Err` o un panic de una no afecta a las otras (log `debug` solo al cambiar de estado de error).
 
-- [ ] **Step 1: Prueba que falla** (en `ai_apps.rs`): con un `home` temporal que tiene solo una base OpenCode válida y un `opencode.json` con `baseURL` `http://127.0.0.1:9/v1`, y un fetch que devuelve las métricas de Strata del ejemplo de la Tarea 2, `poll` devuelve exactamente un elemento, `OpenCode`, con `server = Some("Strata (local)")`, `tok_per_sec = Some(190.8)` y `thinking = true`.
+- [ ] **Step 1: Prueba que falla** (en `ai_apps.rs`): con un `home` temporal que tiene solo una base OpenCode válida y un `opencode.json` con `baseURL` `http://127.0.0.1:9/v1`, y un fetch que devuelve las métricas de Strata del ejemplo de la Tarea 3, `poll` devuelve exactamente un elemento, `OpenCode`, con `server = Some("Strata (local)")`, `tok_per_sec = Some(190.8)` y `thinking = true`.
 
   En `tests/server.rs`: con `ai_apps: Some(...)` que devuelve una app, `GET /api/state` incluye `ai_apps` con un elemento; con `None`, la clave no aparece.
 - [ ] **Step 2:** `cargo test` → FAIL.

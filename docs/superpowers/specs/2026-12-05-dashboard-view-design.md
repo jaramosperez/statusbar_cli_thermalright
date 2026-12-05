@@ -75,6 +75,16 @@ Cada aplicación de IA lleva:
 3. barras 5H y SEM con tiempo de reinicio. Para un modelo local, en su lugar: tok/s,
    servidor y antigüedad.
 
+### Colores de las barras (decidido el 2026-12-05, opción B3)
+
+- Cada barra tiene su propio color, el mismo de su rótulo: CPU azul, GPU violeta, RAM cian,
+  VRAM rosa; cada IA el color de su nombre; 5H ámbar, SEM cian.
+- Degradado solo del color propio, sin ámbar ni rojo: tono oscuro fijo hasta el 25 % del
+  ancho, aclara de forma pareja hasta el color base al 80 %, y hasta el 100 % se acerca un
+  35 % al color del texto. La parte vacía son puntos en el tono oscuro.
+- El aviso de llenado queda en el número, no en el color.
+- Solo en la vista dashboard; la vista terminal no cambia.
+
 ### Qué aplicaciones aparecen
 
 - Candidatas: Claude Code, OpenCode, Codex, Grok, Cursor, Antigravity.
