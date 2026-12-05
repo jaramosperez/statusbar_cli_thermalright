@@ -13,6 +13,7 @@ use statusbar::models::{
 use statusbar::renderer::dashboard::{
     format_gib_pair, format_rate, select_ai_rows, tint_color, AiRow, DASHBOARD_DARK,
 };
+use statusbar::renderer::media_icons::{media_icon, ICON_SIZE};
 use statusbar::renderer::pixels::{DARK_CLI, WHITE_CLI};
 use statusbar::renderer::CanvasRenderer;
 
@@ -490,6 +491,45 @@ fn no_github_no_block() {
     let img = render_github(None);
     for y in 316..372 {
         for x in 0..480 {
+            assert_eq!(img.get_pixel(x, y).0, DASHBOARD_DARK.bg, "({x},{y})");
+        }
+    }
+}
+
+#[test]
+fn each_service_has_its_icon() {
+    let names = [
+        "Spotify",
+        "Amazon Music",
+        "YouTube",
+        "Edge",
+        "Chrome",
+        "Firefox",
+    ];
+    let generic = media_icon("Foo");
+    for (i, a) in names.iter().enumerate() {
+        let icon = media_icon(a);
+        assert!(!std::ptr::eq(icon, generic), "{a}");
+        assert!(
+            icon.rows.iter().all(|r| r.chars().count() == ICON_SIZE),
+            "{a}"
+        );
+        for b in &names[i + 1..] {
+            assert!(!std::ptr::eq(icon, media_icon(b)), "{a} vs {b}");
+        }
+    }
+    assert!(generic.rows.iter().all(|r| r.chars().count() == ICON_SIZE));
+}
+
+#[test]
+fn media_icon_sits_left_of_the_app_name() {
+    let mut t = track(PlaybackState::Playing);
+    t.app = "Spotify".into();
+    let img = render_media(Some(&t));
+    let green = media_icon("Spotify").color('g').unwrap();
+    assert!(has_color(&img, 106..120, 385..399, green));
+    for y in 385..400 {
+        for x in 120..124 {
             assert_eq!(img.get_pixel(x, y).0, DASHBOARD_DARK.bg, "({x},{y})");
         }
     }

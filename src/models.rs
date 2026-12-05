@@ -615,6 +615,9 @@ pub struct StateSnapshot {
     /// What is playing (dashboard only; the cover is never serialized).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub now_playing: Option<NowPlaying>,
+    /// GitHub contributions (dashboard only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<GithubActivity>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

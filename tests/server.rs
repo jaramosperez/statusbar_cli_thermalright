@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use statusbar::collectors::ToolCollector;
 use statusbar::engine::{Engine, EngineConfig};
 use statusbar::models::{
-    ActivityState, AiAppId, AiAppStatus, ConnectionState, NowPlaying, OutputMode, PlaybackState,
-    SystemTelemetry, ToolId, ToolStatus,
+    ActivityState, AiAppId, AiAppStatus, ConnectionState, GithubActivity, NowPlaying, OutputMode,
+    PlaybackState, SystemTelemetry, ToolId, ToolStatus,
 };
 use statusbar::usb::{FrameTransport, UsbTransportError};
 
@@ -121,6 +121,15 @@ fn harness() -> Harness {
                 duration_sec: Some(2.0),
                 sampled_at: chrono::Utc::now(),
                 cover: Some(Arc::new(RgbImage::new(82, 82))),
+            })
+        })),
+        github: Some(Box::new(|| {
+            Some(GithubActivity {
+                total: 3036,
+                today: 6,
+                streak_days: 3,
+                levels: vec![1, 2],
+                last_date: chrono::NaiveDate::from_ymd_opt(2026, 12, 5).unwrap(),
             })
         })),
         usb_factory: Box::new(move |_| {
@@ -315,6 +324,22 @@ fn now_playing_reaches_the_state_api_without_cover() {
             .status(),
         200
     );
+}
+
+#[test]
+fn github_reaches_the_state_api() {
+    let h = harness();
+    h.engine
+        .update_profile(&json!({"layout": "dashboard"}))
+        .unwrap();
+    h.engine.poll_collectors_once();
+    let state: Value = client()
+        .get(format!("{}/api/state", h.base))
+        .send()
+        .unwrap()
+        .json()
+        .unwrap();
+    assert_eq!(state["github"]["total"], 3036);
 }
 
 #[test]

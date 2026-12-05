@@ -688,7 +688,9 @@ fn draw_now_playing(
         fill_rect(img, icon_x + 6, 388, icon_x + 8, 397, pal.muted);
         app_w = icon_x - 8 - MEDIA_X;
     }
-    fonts.draw_text_clipped(img, MEDIA_X, 386, &media.app, 13.0, true, color, app_w);
+    crate::renderer::media_icons::media_icon(&media.app).draw(img, MEDIA_X, 385);
+    let name_x = MEDIA_X + 18;
+    fonts.draw_text_clipped(img, name_x, 386, &media.app, 13.0, true, color, app_w - 18);
     fonts.draw_text_clipped(
         img,
         MEDIA_X,

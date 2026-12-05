@@ -2,6 +2,7 @@
 
 pub mod cards;
 pub mod dashboard;
+pub mod media_icons;
 pub mod pixels;
 pub mod terminal;
 
