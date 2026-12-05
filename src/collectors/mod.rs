@@ -1,5 +1,6 @@
 //! Collector trait, shared degradation helpers, and concrete collector modules.
 
+pub mod ai_apps;
 pub mod antigravity;
 pub mod antigravity_ls;
 pub mod antigravity_quota;

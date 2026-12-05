@@ -571,6 +571,9 @@ pub struct StateSnapshot {
     pub tools: BTreeMap<ToolId, ToolStatus>,
     pub telemetry: SystemTelemetry,
     pub simulation: SimulationState,
+    /// OpenCode, Codex and Grok (Rust only; omitted when empty).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ai_apps: Vec<AiAppStatus>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

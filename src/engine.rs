@@ -20,6 +20,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::{ImageFormat, RgbImage};
 use serde_json::Value;
 
+use crate::collectors::ai_apps::{AiAppsCollector, AiAppsPoll};
 use crate::collectors::antigravity::AntigravityCollector;
 use crate::collectors::claude::ClaudeCodeCollector;
 use crate::collectors::cursor::CursorCollector;
@@ -31,9 +32,9 @@ use crate::config::{
     save_cached_tools, update_profile,
 };
 use crate::models::{
-    apply_thinking_watchdog, truncate_text, ActivityState, CollectorDiagnostic, DashboardProfile,
-    HealthResponse, OutputMode, SimulationState, StateSnapshot, SystemTelemetry, ToolId,
-    ToolStatus, TransportHealth, ValidationError,
+    apply_thinking_watchdog, truncate_text, ActivityState, AiAppStatus, CollectorDiagnostic,
+    DashboardProfile, HealthResponse, LayoutMode, OutputMode, SimulationState, StateSnapshot,
+    SystemTelemetry, ToolId, ToolStatus, TransportHealth, ValidationError,
 };
 use crate::preview_window::PreviewWindow;
 use crate::renderer::CanvasRenderer;
@@ -58,6 +59,8 @@ pub struct EngineConfig {
     pub restore_cache: bool,
     pub collectors: Vec<Box<dyn ToolCollector>>,
     pub telemetry: Option<TelemetryPoll>,
+    /// OpenCode, Codex and Grok, polled with the telemetry.
+    pub ai_apps: Option<AiAppsPoll>,
     pub usb_factory: UsbFactory,
     pub fast_poll: Duration,
     pub slow_poll: Duration,
@@ -78,6 +81,10 @@ impl EngineConfig {
                 Box::new(AntigravityCollector::default()),
             ],
             telemetry: Some(Box::new(move || telemetry.poll())),
+            ai_apps: {
+                let mut apps = AiAppsCollector::default();
+                Some(Box::new(move || apps.poll(Utc::now())))
+            },
             usb_factory: Box::new(|p: &DashboardProfile| {
                 ThermalrightUsbTransport::new(p.usb_vid, p.usb_pid, p.usb_format)
                     .map(|t| Box::new(t) as Box<dyn FrameTransport>)
@@ -94,6 +101,7 @@ struct Shared {
     profile: DashboardProfile,
     tools: BTreeMap<ToolId, ToolStatus>,
     telemetry: SystemTelemetry,
+    ai_apps: Vec<AiAppStatus>,
     simulation: SimulationState,
     health: TransportHealth,
     poll_errors: BTreeMap<String, (String, DateTime<Utc>)>,
@@ -127,6 +135,7 @@ struct Inner {
     render: Mutex<RenderState>,
     collectors: BTreeMap<ToolId, Mutex<Box<dyn ToolCollector>>>,
     telemetry: Option<Mutex<TelemetryPoll>>,
+    ai_apps: Option<Mutex<AiAppsPoll>>,
     usb_factory: UsbFactory,
     simulator: StateSimulator,
     profile_path: Option<PathBuf>,
@@ -210,6 +219,7 @@ impl Engine {
                 profile,
                 tools,
                 telemetry: SystemTelemetry::default(),
+                ai_apps: Vec::new(),
                 simulation: SimulationState::default(),
                 health,
                 poll_errors: BTreeMap::new(),
@@ -231,6 +241,7 @@ impl Engine {
             }),
             collectors,
             telemetry: cfg.telemetry.map(Mutex::new),
+            ai_apps: cfg.ai_apps.map(Mutex::new),
             usb_factory: cfg.usb_factory,
             simulator: StateSimulator,
             profile_path: cfg.profile_path,
@@ -289,12 +300,17 @@ impl Engine {
                 Box::new(move || me.event_worker(tid, rx)),
             ));
         }
-        if self.inner.telemetry.is_some() {
+        if self.inner.telemetry.is_some() || self.inner.ai_apps.is_some() {
             let me = self.clone();
             let interval = self.inner.fast_poll;
             threads.push(spawn(
                 "poll-telemetry".into(),
-                Box::new(move || me.poll_loop("telemetry", interval, || me.poll_telemetry())),
+                Box::new(move || {
+                    me.poll_loop("telemetry", interval, || {
+                        me.run_poll("ai_apps", || me.poll_ai_apps());
+                        me.poll_telemetry()
+                    })
+                }),
             ));
         }
         let me = self.clone();
@@ -519,6 +535,7 @@ impl Engine {
             tools: self.effective_tools(&mut st),
             telemetry: st.telemetry.clone(),
             simulation: st.simulation.clone(),
+            ai_apps: st.ai_apps.clone(),
         }
     }
 
@@ -647,6 +664,19 @@ impl Engine {
         Ok(())
     }
 
+    fn poll_ai_apps(&self) -> Result<(), String> {
+        let Some(p) = &self.inner.ai_apps else {
+            return Ok(());
+        };
+        let apps = {
+            let mut poll = lock(p);
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut *poll))
+                .map_err(|p| panic_message(&p))?
+        };
+        lock(&self.inner.state).ai_apps = apps;
+        Ok(())
+    }
+
     /// Run one poll, recording/logging failures only on transitions.
     fn run_poll(&self, key: &str, poll: impl FnOnce() -> Result<(), String>) {
         match poll() {
@@ -675,6 +705,7 @@ impl Engine {
             self.run_poll(tid.as_str(), || self.poll_tool(tid));
         }
         self.run_poll("telemetry", || self.poll_telemetry());
+        self.run_poll("ai_apps", || self.poll_ai_apps());
         self.save_state_cache(&mut lock(&self.inner.state), true);
     }
 
@@ -690,12 +721,15 @@ impl Engine {
     /// Render one frame, publish it, and push it to USB in direct-hardware mode.
     pub fn render_once(&self, force_usb: bool) {
         let mut rs = lock(&self.inner.render);
-        let (tools, telemetry, profile, fps, tick, forced) = {
+        let (tools, telemetry, apps, profile, fps, tick, forced) = {
             let mut st = lock(&self.inner.state);
             let tools = self.effective_tools(&mut st);
+            // On the dashboard, a thinking OpenCode/Codex row animates too.
             let thinking = tools
                 .values()
-                .any(|s| s.activity == ActivityState::Thinking);
+                .any(|s| s.activity == ActivityState::Thinking)
+                || (st.profile.layout == LayoutMode::Dashboard
+                    && st.ai_apps.iter().any(|a| a.thinking));
             let fps = f64::from(if thinking {
                 st.profile.active_fps
             } else {
@@ -709,6 +743,7 @@ impl Engine {
             (
                 tools,
                 st.telemetry.clone(),
+                st.ai_apps.clone(),
                 st.profile.clone(),
                 fps,
                 tick,
@@ -716,7 +751,14 @@ impl Engine {
             )
         };
 
-        let image = Arc::new(rs.renderer.render(&tools, &telemetry, &profile, tick));
+        let image = Arc::new(rs.renderer.render_with_apps(
+            &tools,
+            &telemetry,
+            &apps,
+            &profile,
+            tick,
+            Utc::now(),
+        ));
         let changed = forced || rs.last_frame.as_deref() != Some(&*image);
         rs.last_frame = Some(image.clone());
 
