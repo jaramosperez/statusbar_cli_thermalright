@@ -1,15 +1,17 @@
 //! Optional PC telemetry: CPU/RAM via sysinfo plus temperatures and GPU load from a local
 //! LibreHardwareMonitor web server. Port of `statusbar.collectors.system_telemetry`.
 
+use std::collections::VecDeque;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use regex::Regex;
 use serde_json::Value;
-use sysinfo::{MemoryRefreshKind, System};
+use sysinfo::{MemoryRefreshKind, Networks, System};
 
 use crate::collectors::gpu::{nvml_reader, GpuRead, GpuSample};
+use crate::collectors::network::{is_physical_interface, NetMeter, NET_HISTORY};
 use crate::models::SystemTelemetry;
 
 pub const DEFAULT_LHM_URL: &str = "http://127.0.0.1:8085/data.json";
@@ -117,6 +119,9 @@ pub struct SystemTelemetryCollector {
     fetch: LhmFetch,
     sys: System,
     gpu: Option<GpuRead>,
+    networks: Networks,
+    net: NetMeter,
+    net_history: VecDeque<u64>,
 }
 
 impl Default for SystemTelemetryCollector {
@@ -135,6 +140,9 @@ impl SystemTelemetryCollector {
             fetch,
             sys,
             gpu: None,
+            networks: Networks::new_with_refreshed_list(),
+            net: NetMeter::default(),
+            net_history: VecDeque::new(),
         }
     }
 
@@ -142,6 +150,29 @@ impl SystemTelemetryCollector {
     pub fn with_gpu(mut self, read: GpuRead) -> Self {
         self.gpu = Some(read);
         self
+    }
+
+    /// Download/upload rate since the previous poll, updating the history.
+    fn poll_network(&mut self) -> Option<(u64, u64)> {
+        self.networks.refresh(true);
+        let counters: Vec<(String, u64, u64)> = self
+            .networks
+            .iter()
+            .filter(|(name, _)| is_physical_interface(name))
+            .map(|(name, data)| {
+                (
+                    name.clone(),
+                    data.total_received(),
+                    data.total_transmitted(),
+                )
+            })
+            .collect();
+        let rate = self.net.sample(&counters, Instant::now())?;
+        if self.net_history.len() == NET_HISTORY {
+            self.net_history.pop_front();
+        }
+        self.net_history.push_back(rate.0);
+        Some(rate)
     }
 
     /// Collect host metrics, degrading gracefully when sensors are absent.
@@ -166,6 +197,7 @@ impl SystemTelemetryCollector {
         if let Some(tree) = (self.fetch)(&self.lhm_url).filter(Value::is_object) {
             walk_lhm_tree(&tree, &mut sensors, "");
         }
+        let net = self.poll_network();
         let used = total - self.sys.available_memory().min(total);
         let gpu: GpuSample = self
             .gpu
@@ -182,6 +214,9 @@ impl SystemTelemetryCollector {
             gpu_mem_total_mib: gpu.mem_total_mib,
             ram_used_bytes: Some(used),
             ram_total_bytes: Some(total),
+            net_down_bps: net.map(|n| n.0),
+            net_up_bps: net.map(|n| n.1),
+            net_history: self.net_history.iter().copied().collect(),
             ram_percent: Some(round1(ram.clamp(0.0, 100.0))),
             last_updated: Some(now),
         }
@@ -247,5 +282,14 @@ mod tests {
     fn empty_new_fields_are_not_serialized() {
         let v = serde_json::to_value(SystemTelemetry::default()).unwrap();
         assert!(v.get("gpu_mem_used_mib").is_none() && v.get("ram_total_bytes").is_none());
+    }
+
+    #[test]
+    fn net_history_is_bounded() {
+        let mut c = collector();
+        for _ in 0..30 {
+            c.poll();
+        }
+        assert!(c.poll().net_history.len() <= NET_HISTORY);
     }
 }

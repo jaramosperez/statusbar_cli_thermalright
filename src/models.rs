@@ -349,6 +349,13 @@ pub struct SystemTelemetry {
     pub ram_used_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ram_total_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub net_down_bps: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub net_up_bps: Option<u64>,
+    /// Download bytes/s, oldest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub net_history: Vec<u64>,
 }
 
 #[derive(Debug, Error)]
