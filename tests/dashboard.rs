@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use chrono::{TimeZone, Utc};
 use image::RgbImage;
 use statusbar::models::{
-    ActivityState, ConnectionState, DashboardProfile, LayoutMode, SystemTelemetry, ThemeMode,
-    ToolId, ToolStatus,
+    ActivityState, ConnectionState, DashboardProfile, LayoutMode, QuotaWindow, SystemTelemetry,
+    ThemeMode, ToolId, ToolStatus,
 };
 use statusbar::renderer::dashboard::{format_gib_pair, format_rate};
 use statusbar::renderer::pixels::{DARK_CLI, WHITE_CLI};
@@ -141,4 +141,21 @@ fn widest_pc_value_does_not_touch_the_bar() {
             assert_eq!(img.get_pixel(x, y).0, DARK_CLI.bg, "({x},{y})");
         }
     }
+}
+
+#[test]
+fn expired_quota_reset_adds_no_countdown_text() {
+    // "Resetting" is wider than the room next to the quota bars and overlapped them.
+    let with = |resets_at| {
+        let tools = claude(|st| {
+            st.activity = ActivityState::Idle;
+            let mut quota = QuotaWindow::new("5H", Some(100.0));
+            quota.resets_at = resets_at;
+            st.primary_quota = Some(quota.clone());
+            st.secondary_quota = Some(quota);
+        });
+        render_tools(&tools, 0)
+    };
+    let past = Utc.with_ymd_and_hms(2026, 12, 4, 0, 0, 0).unwrap();
+    assert_eq!(with(Some(past)).as_raw(), with(None).as_raw());
 }

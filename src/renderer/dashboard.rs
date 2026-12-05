@@ -210,7 +210,10 @@ fn draw_quota(
     let bar_x = if label_x == 12 { 34 } else { 280 };
     draw_pixel_bar(img, bar_x, y, 110, 9, percent, false, 0, pal);
     let mut text = percent.map_or_else(|| "--".to_string(), |p| format!("{p:.0}%"));
-    if let Some(resets) = quota.and_then(|q| q.resets_at).filter(|_| show_reset) {
+    if let Some(resets) = quota
+        .and_then(|q| q.resets_at)
+        .filter(|resets| show_reset && *resets > now)
+    {
         text = format!("{text} {}", format_countdown(resets, now));
     }
     text
