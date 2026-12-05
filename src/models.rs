@@ -120,6 +120,8 @@ pub enum LayoutMode {
     Overview,
     Focus,
     Hybrid,
+    /// PC metrics and AI context (Rust only).
+    Dashboard,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, clap::ValueEnum)]
@@ -341,6 +343,21 @@ pub struct SystemTelemetry {
     pub gpu_temp_c: Option<f64>,
     pub ram_percent: Option<f64>,
     pub last_updated: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_mem_used_mib: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_mem_total_mib: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ram_used_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ram_total_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub net_down_bps: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub net_up_bps: Option<u64>,
+    /// Download bytes/s, oldest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub net_history: Vec<u64>,
 }
 
 #[derive(Debug, Error)]

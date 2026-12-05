@@ -635,7 +635,7 @@ fn render_single_hud(
     }
 
     if has_band {
-        draw_activity_band(&mut img, fonts, details, pal, is_thinking, accent);
+        draw_activity_band(&mut img, fonts, details, pal, is_thinking, accent, BAND_TOP);
     }
 
     // 8. Anchored Bottom: PC Telemetry
@@ -1074,18 +1074,19 @@ fn render_multi_cli(
 }
 
 /// `1h ▁▂▅█▇▃  $X.XX/h`: tokens per 5 min over the last hour, oldest first.
-fn draw_activity_band(
+pub(crate) fn draw_activity_band(
     img: &mut RgbImage,
     fonts: &FontEngine,
     details: &crate::models::ToolDetails,
     pal: &TerminalPalette,
     is_thinking: bool,
     accent: Color,
+    top: i32,
 ) {
     let all = details.activity_buckets.as_deref().unwrap_or(&[]);
     let buckets = &all[all.len().saturating_sub(12)..];
-    fonts.draw_text(img, 12, BAND_TOP + 8, "1h", 16.0, true, pal.muted);
-    let base_y = BAND_TOP + 34;
+    fonts.draw_text(img, 12, top + 8, "1h", 16.0, true, pal.muted);
+    let base_y = top + 34;
     draw_hline(img, 44, 44 + 12 * 26 - 4 - 1, base_y, pal.divider);
     let peak = buckets.iter().copied().max().unwrap_or(0);
     for (i, &v) in buckets.iter().enumerate() {
@@ -1108,7 +1109,7 @@ fn draw_activity_band(
     fonts.draw_text(
         img,
         468 - rate_w,
-        BAND_TOP + 8,
+        top + 8,
         &rate,
         16.0,
         true,

@@ -1,6 +1,7 @@
 //! 480x480 CanvasRenderer dispatching across Terminal, Overview, Focus, and Hybrid modes.
 
 pub mod cards;
+pub mod dashboard;
 pub mod pixels;
 pub mod terminal;
 
@@ -11,6 +12,7 @@ use image::RgbImage;
 
 use crate::models::{DashboardProfile, LayoutMode, SystemTelemetry, ToolId, ToolStatus};
 use crate::renderer::cards::{render_focus, render_hybrid, render_overview, IconCache};
+use crate::renderer::dashboard::render_dashboard_at;
 use crate::renderer::pixels::FontEngine;
 use crate::renderer::terminal::render_terminal_at;
 
@@ -64,6 +66,9 @@ impl CanvasRenderer {
             LayoutMode::Focus => render_focus(fonts, icons, tools, profile, anim_tick, now),
             LayoutMode::Hybrid => {
                 render_hybrid(fonts, icons, tools, telemetry, profile, anim_tick, now)
+            }
+            LayoutMode::Dashboard => {
+                render_dashboard_at(fonts, tools, telemetry, profile, anim_tick, now)
             }
         }
     }

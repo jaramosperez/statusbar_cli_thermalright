@@ -5,7 +5,9 @@ pub mod antigravity_ls;
 pub mod antigravity_quota;
 pub mod claude;
 pub mod cursor;
+pub mod gpu;
 pub mod local_insights;
+pub mod network;
 pub mod simulator;
 pub mod telemetry;
 
