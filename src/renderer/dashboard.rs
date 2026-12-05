@@ -11,8 +11,8 @@ use crate::models::{
     ToolId, ToolStatus,
 };
 use crate::renderer::pixels::{
-    bar_colors, clip_with_ellipsis, draw_hline, draw_pixel_bar, fill_rect, to_single_line, Color,
-    FontEngine, TerminalPalette, DARK_CLI, WHITE_CLI,
+    clip_with_ellipsis, draw_hline, fill_rect, mix, to_single_line, Color, FontEngine,
+    TerminalPalette, DARK_CLI, WHITE_CLI,
 };
 use crate::renderer::terminal::{draw_activity_band, typed_prefix};
 
@@ -48,7 +48,66 @@ fn draw_right(img: &mut RgbImage, fonts: &FontEngine, y: i32, text: &str, size: 
     fonts.draw_text(img, RIGHT - width, y, text, size, true, color);
 }
 
-/// `[` pixel bar `]`, like the single-tool HUD.
+/// Fill color of column `i` of a `width`-px bar in its own color: a dark tint up to 25%,
+/// then a linear ramp to `base` at 80%, then towards the text color (35% at the end).
+pub fn tint_color(base: Color, i: i32, width: i32, pal: &TerminalPalette) -> Color {
+    let (pos, w) = (i64::from(i) * 100, i64::from(width.max(1)));
+    let dark = mix(pal.bg, base, 30, 100);
+    if pos < 25 * w {
+        dark
+    } else if pos < 80 * w {
+        mix(dark, base, pos - 25 * w, 55 * w)
+    } else {
+        mix(base, pal.text, (pos - 80 * w) * 35, 20 * w * 100)
+    }
+}
+
+/// Like `draw_pixel_bar`, but filled with `tint_color` of `base`.
+#[allow(clippy::too_many_arguments)]
+fn draw_tinted_bar(
+    img: &mut RgbImage,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    percent: Option<f64>,
+    base: Color,
+    is_thinking: bool,
+    anim_tick: u64,
+    pal: &TerminalPalette,
+) {
+    let clamped = percent.unwrap_or(0.0).clamp(0.0, 100.0);
+    let mut fill_w = (f64::from(width) * clamped / 100.0) as i32;
+    if clamped > 0.0 && fill_w < 4 {
+        fill_w = 4;
+    }
+    let sweep_x =
+        (is_thinking && fill_w > 12).then(|| x + ((anim_tick * 8) % fill_w as u64) as i32);
+    for px in x..x + fill_w {
+        let mut col = tint_color(base, px - x, width, pal);
+        if sweep_x.is_some_and(|sx| (sx..sx + 12).contains(&px)) {
+            col = col.map(|c| ((u16::from(c) + 255) / 2) as u8);
+        }
+        fill_rect(img, px, y, px, y + height - 1, col);
+    }
+    let dot = if percent.is_some() {
+        tint_color(base, 0, width, pal)
+    } else {
+        pal.bar_muted_dim
+    };
+    let mut px = x + fill_w;
+    while px < x + width {
+        let x2 = (px + 1).min(x + width - 1);
+        let mut py = y;
+        while py < y + height {
+            fill_rect(img, px, py, x2, (py + 1).min(y + height - 1), dot);
+            py += 3;
+        }
+        px += 3;
+    }
+}
+
+/// `[` tinted pixel bar `]`.
 #[allow(clippy::too_many_arguments)]
 fn draw_bracket_bar(
     img: &mut RgbImage,
@@ -58,19 +117,21 @@ fn draw_bracket_bar(
     width: i32,
     height: i32,
     percent: Option<f64>,
+    base: Color,
     is_thinking: bool,
     anim_tick: u64,
     pal: &TerminalPalette,
 ) {
     let size = (height + 4) as f32;
     fonts.draw_text(img, x, y - 3, "[", size, true, pal.muted);
-    draw_pixel_bar(
+    draw_tinted_bar(
         img,
         x + 10,
         y,
         width - 20,
         height,
         percent,
+        base,
         is_thinking,
         anim_tick,
         pal,
@@ -144,26 +205,24 @@ fn draw_pc(img: &mut RgbImage, fonts: &FontEngine, t: &SystemTelemetry, pal: &Te
     let rows = [
         (
             "CPU",
+            pal.blue_label,
             t.cpu_percent,
             percent_text(t.cpu_percent, t.cpu_temp_c),
         ),
         (
             "GPU",
+            pal.purple,
             t.gpu_percent,
             percent_text(t.gpu_percent, t.gpu_temp_c),
         ),
-        ("RAM", t.ram_percent, ram_text),
-        ("VRAM", vram_percent, vram_text),
+        ("RAM", pal.cyan_label, t.ram_percent, ram_text),
+        ("VRAM", pal.pink_model, vram_percent, vram_text),
     ];
-    for (i, (label, percent, value)) in rows.into_iter().enumerate() {
+    for (i, (label, base, percent, value)) in rows.into_iter().enumerate() {
         let y = PC_ROW_TOP + PC_ROW_STEP * i as i32;
-        fonts.draw_text(img, 12, y - 1, label, 15.0, true, pal.text);
-        draw_bracket_bar(img, fonts, 58, y, 280, 14, percent, false, 0, pal);
-        let color = if percent.is_some() {
-            bar_colors(percent, pal).0
-        } else {
-            pal.muted
-        };
+        fonts.draw_text(img, 12, y - 1, label, 15.0, true, base);
+        draw_bracket_bar(img, fonts, 58, y, 280, 14, percent, base, false, 0, pal);
+        let color = if percent.is_some() { base } else { pal.muted };
         draw_right(img, fonts, y - 1, &value, 15.0, color);
     }
 
@@ -208,7 +267,7 @@ fn draw_quota(
     fonts.draw_text(img, label_x, y - 2, label, 12.0, true, label_color);
     let percent = quota.and_then(|q| q.used_percent);
     let bar_x = if label_x == 12 { 34 } else { 280 };
-    draw_pixel_bar(img, bar_x, y, 110, 9, percent, false, 0, pal);
+    draw_tinted_bar(img, bar_x, y, 110, 9, percent, label_color, false, 0, pal);
     let mut text = percent.map_or_else(|| "--".to_string(), |p| format!("{p:.0}%"));
     if let Some(resets) = quota
         .and_then(|q| q.resets_at)
@@ -267,6 +326,7 @@ fn draw_ai_block(
         330,
         14,
         context,
+        accent,
         thinking,
         anim_tick,
         pal,
@@ -280,11 +340,7 @@ fn draw_ai_block(
         || "--".to_string(),
         |p| format!("{p:.0}% {tokens}").trim_end().to_string(),
     );
-    let value_color = if context.is_some() {
-        bar_colors(context, pal).0
-    } else {
-        pal.muted
-    };
+    let value_color = if context.is_some() { accent } else { pal.muted };
     draw_right(img, fonts, y + 19, &value, 15.0, value_color);
 
     let show_reset = profile.show_reset_timers;

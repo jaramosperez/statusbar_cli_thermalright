@@ -229,7 +229,7 @@ pub fn bar_colors(percent: Option<f64>, pal: &TerminalPalette) -> (Color, Color)
 }
 
 /// Integer blend a -> b by num/den (identical rounding to the Python renderer).
-fn mix(a: Color, b: Color, num: i64, den: i64) -> Color {
+pub(crate) fn mix(a: Color, b: Color, num: i64, den: i64) -> Color {
     std::array::from_fn(|c| ((i64::from(a[c]) * (den - num) + i64::from(b[c]) * num) / den) as u8)
 }
 

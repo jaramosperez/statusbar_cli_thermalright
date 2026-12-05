@@ -8,7 +8,7 @@ use statusbar::models::{
     ActivityState, ConnectionState, DashboardProfile, LayoutMode, QuotaWindow, SystemTelemetry,
     ThemeMode, ToolId, ToolStatus,
 };
-use statusbar::renderer::dashboard::{format_gib_pair, format_rate};
+use statusbar::renderer::dashboard::{format_gib_pair, format_rate, tint_color};
 use statusbar::renderer::pixels::{DARK_CLI, WHITE_CLI};
 use statusbar::renderer::CanvasRenderer;
 
@@ -55,7 +55,10 @@ fn pc_bars_follow_telemetry() {
         ..Default::default()
     });
     assert_eq!(img.dimensions(), (480, 480));
-    assert_eq!(img.get_pixel(68, 60).0, DARK_CLI.bar_green); // CPU filled
+    assert_eq!(
+        img.get_pixel(68, 60).0,
+        tint_color(DARK_CLI.blue_label, 0, 260, &DARK_CLI)
+    ); // CPU filled
     assert_eq!(img.get_pixel(68, 78).0, DARK_CLI.bar_muted_dim); // GPU unknown
 }
 
@@ -86,7 +89,10 @@ fn render_tools(tools: &BTreeMap<ToolId, ToolStatus>, tick: u64) -> RgbImage {
 fn claude_context_bar_and_thinking_animation() {
     let tools = claude(|_| {});
     let a = render_tools(&tools, 0);
-    assert_eq!(a.get_pixel(60, 220).0, DARK_CLI.bar_green); // past the tick-0 sweep
+    assert_eq!(
+        a.get_pixel(60, 220).0,
+        tint_color(DARK_CLI.badge_claude, 38, 310, &DARK_CLI)
+    ); // past the tick-0 sweep
     assert_ne!(a.as_raw(), render_tools(&tools, 3).as_raw());
 }
 
@@ -158,4 +164,14 @@ fn expired_quota_reset_adds_no_countdown_text() {
     };
     let past = Utc.with_ymd_and_hms(2026, 12, 4, 0, 0, 0).unwrap();
     assert_eq!(with(Some(past)).as_raw(), with(None).as_raw());
+}
+
+#[test]
+fn tint_is_flat_to_25_then_ramps() {
+    let (pal, base, w) = (&DARK_CLI, DARK_CLI.purple, 400);
+    let dark = tint_color(base, 0, w, pal);
+    assert_eq!(tint_color(base, 99, w, pal), dark);
+    assert_ne!(tint_color(base, 100, w, pal), tint_color(base, 200, w, pal));
+    assert_eq!(tint_color(base, 320, w, pal), base);
+    assert_ne!(tint_color(base, 399, w, pal), base); // lighter than base at the end
 }
