@@ -1,0 +1,439 @@
+{
+  "all": [
+    [
+      [
+        {
+          "tool_id": "claude_code",
+          "display_name": "Claude Code",
+          "icon_key": "claude_code",
+          "connection": "online",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": "Opus 4.6",
+          "primary_quota": {
+            "label": "5h",
+            "used_percent": 46.25,
+            "resets_at": "2026-11-30T17:12:42Z",
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "7d",
+            "used_percent": 12.0,
+            "resets_at": null,
+            "detail_text": null
+          },
+          "last_updated": null,
+          "source_mode": "oauth",
+          "error_message": "",
+          "details": {
+            "cli_version": null,
+            "context_used_percent": 33.35,
+            "context_tokens_text": "66.7K/200K",
+            "cwd_name": "statusbar",
+            "git_branch": "main",
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": null,
+            "plugins_count": null,
+            "skills_count": null,
+            "agents_count": null,
+            "mcps_count": null,
+            "hooks_count": null,
+            "tokens_session": 41700,
+            "tokens_today": 394700,
+            "tokens_month": 1234567890,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "cursor",
+          "display_name": "Cursor",
+          "icon_key": "cursor",
+          "connection": "offline",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": null,
+          "primary_quota": {
+            "label": "REQ",
+            "used_percent": null,
+            "resets_at": null,
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "$",
+            "used_percent": null,
+            "resets_at": null,
+            "detail_text": "$4.20 spent"
+          },
+          "last_updated": null,
+          "source_mode": "local_db",
+          "error_message": "Session expired (401)",
+          "details": {
+            "cli_version": null,
+            "context_used_percent": 5.0,
+            "context_tokens_text": null,
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": null,
+            "plugins_count": null,
+            "skills_count": null,
+            "agents_count": null,
+            "mcps_count": null,
+            "hooks_count": null,
+            "tokens_session": null,
+            "tokens_today": null,
+            "tokens_month": null,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "unconfigured",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": null,
+          "primary_quota": null,
+          "secondary_quota": {
+            "label": "CRD",
+            "used_percent": null,
+            "resets_at": null,
+            "detail_text": ""
+          },
+          "last_updated": null,
+          "source_mode": "none",
+          "error_message": null,
+          "details": {
+            "cli_version": null,
+            "context_used_percent": null,
+            "context_tokens_text": null,
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": null,
+            "plugins_count": null,
+            "skills_count": null,
+            "agents_count": null,
+            "mcps_count": null,
+            "hooks_count": null,
+            "tokens_session": null,
+            "tokens_today": null,
+            "tokens_month": null,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        }
+      ],
+      "=== Claude Code ===\n  Connection: online (source=oauth)\n  Model: Opus 4.6 | PWD: statusbar (main)\n  5H/Primary: 5h=46.2% (2h 05m) | WK/Secondary: 7d=12.0%\n  Context: 33.4% (66.7K/200K) | Tokens: 41.7K/394.7Kd/1.2Bm\n=== Cursor ===\n  Connection: offline (source=local_db)\n  Model: -- | PWD: -- (--)\n  5H/Primary: REQ=-- | WK/Secondary: $4.20 spent\n  Context: 5.0% (--) | Tokens: --/--d/--m\n  Note: Session expired (401)\n=== Antigravity ===\n  Connection: unconfigured (source=none)\n  Model: -- | PWD: -- (--)\n  5H/Primary: -- | WK/Secondary: --\n  Context: -- | Tokens: --/--d/--m\n"
+    ],
+    [
+      [
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "unconfigured",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": null,
+          "primary_quota": null,
+          "secondary_quota": {
+            "label": "CRD",
+            "used_percent": null,
+            "resets_at": null,
+            "detail_text": ""
+          },
+          "last_updated": null,
+          "source_mode": "none",
+          "error_message": null,
+          "details": {
+            "cli_version": null,
+            "context_used_percent": null,
+            "context_tokens_text": null,
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": null,
+            "plugins_count": null,
+            "skills_count": null,
+            "agents_count": null,
+            "mcps_count": null,
+            "hooks_count": null,
+            "tokens_session": null,
+            "tokens_today": null,
+            "tokens_month": null,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "claude_code",
+          "display_name": "Claude Code",
+          "icon_key": "claude_code",
+          "connection": "online",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": "Opus 4.6",
+          "primary_quota": {
+            "label": "5h",
+            "used_percent": 46.25,
+            "resets_at": "2026-11-30T17:12:42Z",
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "7d",
+            "used_percent": 12.0,
+            "resets_at": null,
+            "detail_text": null
+          },
+          "last_updated": null,
+          "source_mode": "oauth",
+          "error_message": "",
+          "details": {
+            "cli_version": null,
+            "context_used_percent": 33.35,
+            "context_tokens_text": "66.7K/200K",
+            "cwd_name": "statusbar",
+            "git_branch": "main",
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": null,
+            "plugins_count": null,
+            "skills_count": null,
+            "agents_count": null,
+            "mcps_count": null,
+            "hooks_count": null,
+            "tokens_session": 41700,
+            "tokens_today": 394700,
+            "tokens_month": 1234567890,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "stale",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": null,
+          "primary_quota": {
+            "label": "GEM",
+            "used_percent": 0.05,
+            "resets_at": "2026-11-30T15:07:37Z",
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "CRD",
+            "used_percent": 28.0,
+            "resets_at": null,
+            "detail_text": "720 left"
+          },
+          "last_updated": null,
+          "source_mode": "local_rpc",
+          "error_message": "Antigravity LS not running",
+          "details": {
+            "cli_version": null,
+            "context_used_percent": null,
+            "context_tokens_text": "150.0K/1M",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": null,
+            "plugins_count": null,
+            "skills_count": null,
+            "agents_count": null,
+            "mcps_count": null,
+            "hooks_count": null,
+            "tokens_session": 999,
+            "tokens_today": null,
+            "tokens_month": null,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        }
+      ],
+      "=== Claude Code ===\n  Connection: unconfigured (source=none)\n  Model: -- | PWD: -- (--)\n  5H/Primary: -- | WK/Secondary: --\n  Context: -- | Tokens: --/--d/--m\n=== Cursor ===\n  Connection: online (source=oauth)\n  Model: Opus 4.6 | PWD: statusbar (main)\n  5H/Primary: 5h=46.2% (2h 05m) | WK/Secondary: 7d=12.0%\n  Context: 33.4% (66.7K/200K) | Tokens: 41.7K/394.7Kd/1.2Bm\n=== Antigravity ===\n  Connection: stale (source=local_rpc)\n  Model: -- | PWD: -- (--)\n  5H/Primary: GEM=0.1% (Resetting) | WK/Secondary: CRD=28.0%\n  Context: -- | Tokens: 999/--d/--m\n  Note: Antigravity LS not running\n"
+    ]
+  ],
+  "agy": [
+    [
+      {
+        "tool_id": "antigravity",
+        "display_name": "Antigravity",
+        "icon_key": "antigravity",
+        "connection": "stale",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": {
+          "label": "GEM",
+          "used_percent": 0.05,
+          "resets_at": "2026-11-30T15:07:37Z",
+          "detail_text": null
+        },
+        "secondary_quota": {
+          "label": "CRD",
+          "used_percent": 28.0,
+          "resets_at": null,
+          "detail_text": "720 left"
+        },
+        "last_updated": null,
+        "source_mode": "local_rpc",
+        "error_message": "Antigravity LS not running",
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": "150.0K/1M",
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": null,
+          "skills_count": null,
+          "agents_count": null,
+          "mcps_count": null,
+          "hooks_count": null,
+          "tokens_session": 999,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null,
+          "activity_buckets": null,
+          "cost_last_hour_usd": null
+        }
+      },
+      "http://127.0.0.1:52011",
+      null,
+      "Endpoint: http://127.0.0.1:52011\nConnection: stale (source=local_rpc)\nModel: --\nPrimary Quota (GEM): 0.1% used (reset in Resetting)\nSecondary (CRD): 28.0% (720 left)\nContext: -- (150.0K/1M)\nTokens: session=999 | today=-- | month=--\nError: Antigravity LS not running\n"
+    ],
+    [
+      {
+        "tool_id": "antigravity",
+        "display_name": "Antigravity",
+        "icon_key": "antigravity",
+        "connection": "unconfigured",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": null,
+        "secondary_quota": {
+          "label": "CRD",
+          "used_percent": null,
+          "resets_at": null,
+          "detail_text": ""
+        },
+        "last_updated": null,
+        "source_mode": "none",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": null,
+          "skills_count": null,
+          "agents_count": null,
+          "mcps_count": null,
+          "hooks_count": null,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null,
+          "activity_buckets": null,
+          "cost_last_hour_usd": null
+        }
+      },
+      null,
+      "Gemini 3 Pro (High)",
+      "Endpoint: none\nConnection: unconfigured (source=none)\nModel: Gemini 3 Pro (High)\nPrimary Quota: --\nSecondary (CRD): -- (--)\nContext: -- (--)\nTokens: session=-- | today=-- | month=--\n"
+    ],
+    [
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": {
+          "label": "5h",
+          "used_percent": 46.25,
+          "resets_at": "2026-11-30T17:12:42Z",
+          "detail_text": null
+        },
+        "secondary_quota": {
+          "label": "7d",
+          "used_percent": 12.0,
+          "resets_at": null,
+          "detail_text": null
+        },
+        "last_updated": null,
+        "source_mode": "oauth",
+        "error_message": "",
+        "details": {
+          "cli_version": null,
+          "context_used_percent": 33.35,
+          "context_tokens_text": "66.7K/200K",
+          "cwd_name": "statusbar",
+          "git_branch": "main",
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": null,
+          "skills_count": null,
+          "agents_count": null,
+          "mcps_count": null,
+          "hooks_count": null,
+          "tokens_session": 41700,
+          "tokens_today": 394700,
+          "tokens_month": 1234567890,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null,
+          "activity_buckets": null,
+          "cost_last_hour_usd": null
+        }
+      },
+      null,
+      null,
+      "Endpoint: none\nConnection: online (source=oauth)\nModel: --\nPrimary Quota (5h): 46.2% used (reset in 2h 05m)\nSecondary (7d): 12.0% (--)\nContext: 33.4% (66.7K/200K)\nTokens: session=41.7K | today=394.7K | month=1.2B\n"
+    ]
+  ]
+}

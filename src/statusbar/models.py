@@ -137,6 +137,9 @@ class ToolDetails(BaseModel):
     cost_session_usd: float | None = None
     cost_today_usd: float | None = None
     cost_month_usd: float | None = None
+    # Last 60 min in 5-min buckets (tokens, oldest first) and its estimated cost.
+    activity_buckets: list[int] | None = None
+    cost_last_hour_usd: float | None = None
 
     @field_validator("context_used_percent", mode="before")
     @classmethod

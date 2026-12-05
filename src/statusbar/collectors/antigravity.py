@@ -244,9 +244,7 @@ class AntigravityCollector:
             else enriched_base.last_activity_at
         )
         current_action = (
-            enriched_base.current_action or "Active conversation"
-            if is_running
-            else None
+            enriched_base.current_action or "Active conversation" if is_running else None
         )
         details = enriched_base.model_copy(
             update={
@@ -279,18 +277,12 @@ class AntigravityCollector:
         event = str(payload.get("event") or "status_update").lower()
 
         raw_sl = payload.get("raw_statusline")
-        if not isinstance(raw_sl, dict) and (
-            "quota" in payload or "context_window" in payload
-        ):
+        if not isinstance(raw_sl, dict) and ("quota" in payload or "context_window" in payload):
             raw_sl = payload
 
         ls_addr = payload.get("ls_address")
         csrf = payload.get("csrf_token")
-        if (
-            isinstance(ls_addr, str)
-            and isinstance(csrf, str)
-            and csrf.strip()
-        ):
+        if isinstance(ls_addr, str) and isinstance(csrf, str) and csrf.strip():
             norm = normalize_base_url(ls_addr)
             if norm is not None:
                 self._hook_endpoint = (norm, csrf.strip())

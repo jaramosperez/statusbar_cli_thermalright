@@ -135,8 +135,10 @@ class FocusLayout:
         draw_progress_bar(draw, (34, 232, 446, 250), pct_val, tool_id=hero_id, palette=palette)
 
         # Hero detail row
-        left_detail = primary.detail_text if primary and primary.detail_text else (
-            "Thinking…" if is_thinking else "Ready"
+        left_detail = (
+            primary.detail_text
+            if primary and primary.detail_text
+            else ("Thinking…" if is_thinking else "Ready")
         )
         draw_text_clipped(
             draw,

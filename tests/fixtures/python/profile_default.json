@@ -1,0 +1,25 @@
+{
+  "layout": "terminal",
+  "theme": "dark",
+  "output_mode": "trcc_coexist",
+  "enabled_tools": [
+    "claude_code",
+    "cursor",
+    "antigravity"
+  ],
+  "show_pc_telemetry": true,
+  "show_reset_timers": true,
+  "show_preview_window": false,
+  "terminal_view": "auto",
+  "single_focus_cooldown_sec": 25,
+  "show_terminal_quote": false,
+  "thinking_timeout_sec": 120,
+  "active_fps": 12,
+  "idle_fps": 1,
+  "jpeg_quality": 90,
+  "usb_format": "jpeg",
+  "usb_vid": 34733,
+  "usb_pid": 28891,
+  "bind_host": "127.0.0.1",
+  "bind_port": 18480
+}

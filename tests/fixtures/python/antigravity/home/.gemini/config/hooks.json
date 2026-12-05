@@ -1,0 +1,19 @@
+{
+  "pluginA": {
+    "enabled": true,
+    "PreToolUse": [
+      {},
+      {}
+    ],
+    "Stop": [
+      {}
+    ]
+  },
+  "pluginB": {
+    "enabled": false,
+    "Stop": [
+      {}
+    ]
+  },
+  "note": "ignored"
+}

@@ -109,10 +109,7 @@ def install_cursor_hooks(
         if not isinstance(entries, list):
             entries = []
         cmd = _quote_cmd(exe, "statusbar.hooks.cursor_hook", hook_name)
-        already = any(
-            isinstance(e, dict) and _MARKER in str(e.get("command", ""))
-            for e in entries
-        )
+        already = any(isinstance(e, dict) and _MARKER in str(e.get("command", "")) for e in entries)
         if not already:
             entries.append({"command": cmd})
         hooks[hook_name] = entries

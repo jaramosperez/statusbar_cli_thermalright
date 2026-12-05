@@ -323,6 +323,5 @@ def test_resolve_event_url_reads_profile_and_validates_host(
     # Explicit STATUSBAR_URL overrides profile.json
     monkeypatch.setenv("STATUSBAR_URL", "http://127.0.0.1:18555/")  # type: ignore[attr-defined]
     assert (
-        resolve_event_url("cursor", profile_path=prof)
-        == "http://127.0.0.1:18555/api/events/cursor"
+        resolve_event_url("cursor", profile_path=prof) == "http://127.0.0.1:18555/api/events/cursor"
     )

@@ -6,7 +6,7 @@ import json
 import re
 import subprocess
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -218,10 +218,64 @@ def inspect_ecosystem_counts(
     return counts
 
 
+# USD per million tokens: (input, output, cache read), most specific model first.
+# Cache writes cost 1.25x input (5 min TTL) or 2x input (1 h TTL).
+_MODEL_PRICES: tuple[tuple[str, tuple[float, float, float]], ...] = (
+    ("fable-5-2", (8.0, 40.0, 0.20)),
+    ("mythos-5-2", (8.0, 40.0, 0.20)),
+    ("fable", (10.0, 50.0, 1.0)),
+    ("mythos", (10.0, 50.0, 1.0)),
+    ("opus-5-5", (4.0, 20.0, 0.20)),
+    ("opus-5", (5.0, 25.0, 0.50)),
+    ("opus-4-8", (5.0, 25.0, 0.50)),
+    ("opus-4-7", (5.0, 25.0, 0.50)),
+    ("opus-4-6", (5.0, 25.0, 0.50)),
+    ("opus-4-5", (5.0, 25.0, 0.50)),
+    ("opus", (15.0, 75.0, 1.50)),
+    ("sonnet-5-5", (2.0, 10.0, 0.10)),
+    ("sonnet-5", (2.0, 10.0, 0.20)),
+    ("sonnet", (3.0, 15.0, 0.30)),
+    ("haiku-5-5", (0.10, 0.50, 0.01)),
+    ("haiku-4-5", (1.0, 5.0, 0.10)),
+    ("haiku", (0.80, 4.0, 0.08)),
+)
+# Claude Haiku 5.5 prompts over 100K tokens are billed at $0.50 / $2.50.
+_HAIKU_55_LONG = (0.50, 2.50, 0.05)
+
+
+def _usage_int(usage: dict[str, Any], key: str) -> int:
+    val = usage.get(key)
+    return max(0, int(val)) if isinstance(val, (int, float)) else 0
+
+
+def estimate_cost_usd(model: str | None, usage: dict[str, Any]) -> float:
+    """API-list-price estimate for one response (0.0 for unknown/synthetic models)."""
+    low = (model or "").lower()
+    prices = next((p for key, p in _MODEL_PRICES if key in low), None)
+    if prices is None:
+        return 0.0
+    inp = _usage_int(usage, "input_tokens")
+    out = _usage_int(usage, "output_tokens")
+    read = _usage_int(usage, "cache_read_input_tokens")
+    write = _usage_int(usage, "cache_creation_input_tokens")
+    split = usage.get("cache_creation")
+    w5 = w1h = 0
+    if isinstance(split, dict):
+        w5 = _usage_int(split, "ephemeral_5m_input_tokens")
+        w1h = _usage_int(split, "ephemeral_1h_input_tokens")
+    if w5 + w1h == 0:
+        w5 = write
+    if "haiku-5-5" in low and inp + read + w5 + w1h > 100_000:
+        prices = _HAIKU_55_LONG
+    p_in, p_out, p_read = prices
+    total = inp * p_in + out * p_out + read * p_read + w5 * p_in * 1.25 + w1h * p_in * 2.0
+    return total / 1_000_000
+
+
 def _extract_tokens_and_cost(record: dict[str, Any]) -> tuple[int, float]:
+    msg = record.get("message")
     usage = record.get("usage")
     if not isinstance(usage, dict):
-        msg = record.get("message")
         usage = msg.get("usage") if isinstance(msg, dict) else None
     if not isinstance(usage, dict):
         return 0, 0.0
@@ -237,15 +291,19 @@ def _extract_tokens_and_cost(record: dict[str, Any]) -> tuple[int, float]:
         if isinstance(val, (int, float)):
             tokens += int(val)
 
-    cost = 0.0
     raw_cost = record.get("costUSD")
     if isinstance(raw_cost, (int, float)):
         cost = float(raw_cost)
+    else:
+        # Current Claude Code transcripts carry no costUSD: estimate from list prices.
+        model = msg.get("model") if isinstance(msg, dict) else None
+        cost = estimate_cost_usd(model if isinstance(model, str) else None, usage)
     return tokens, cost
 
 
 def _parse_jsonl_file_daily(path: Path) -> dict[str, tuple[int, float]]:
     daily: dict[str, tuple[int, float]] = {}
+    seen: set[tuple[str, str]] = set()
     try:
         with path.open("r", encoding="utf-8", errors="ignore") as handle:
             for line in handle:
@@ -257,16 +315,177 @@ def _parse_jsonl_file_daily(path: Path) -> dict[str, tuple[int, float]]:
                     continue
                 if not isinstance(rec, dict):
                     continue
+                # Claude Code writes one line per content block, each repeating the
+                # message usage: count every (message id, request id) once.
+                msg = rec.get("message")
+                msg_id = msg.get("id") if isinstance(msg, dict) else None
+                if isinstance(msg_id, str) and msg_id:
+                    req = rec.get("requestId")
+                    key = (msg_id, req if isinstance(req, str) else "")
+                    if key in seen:
+                        continue
+                    seen.add(key)
                 tokens, cost = _extract_tokens_and_cost(rec)
                 if tokens <= 0 and cost <= 0.0:
                     continue
+                # Bucket by UTC hour, so day boundaries can follow the local zone.
                 ts = rec.get("timestamp")
-                day_key = str(ts)[:10] if isinstance(ts, str) and len(ts) >= 10 else "unknown"
-                prev_tok, prev_cost = daily.get(day_key, (0, 0.0))
-                daily[day_key] = (prev_tok + tokens, prev_cost + cost)
+                if isinstance(ts, str) and len(ts) >= 13:
+                    bucket = ts[:13]
+                elif isinstance(ts, str) and len(ts) >= 10:
+                    bucket = ts[:10]
+                else:
+                    bucket = "unknown"
+                prev_tok, prev_cost = daily.get(bucket, (0, 0.0))
+                daily[bucket] = (prev_tok + tokens, prev_cost + cost)
     except Exception:
         return {}
     return daily
+
+
+RECENT_BUCKETS = 12
+RECENT_BUCKET_SEC = 300
+
+
+class _RecentFileState:
+    """Incremental read state of one transcript (transcripts are append-only)."""
+
+    __slots__ = ("events", "offset", "seen")
+
+    def __init__(self) -> None:
+        self.offset = 0
+        self.seen: set[tuple[str, str]] = set()
+        # Deduplicated in-window usage events: (epoch seconds, tokens, cost).
+        self.events: list[tuple[float, int, float]] = []
+
+
+_RECENT_FILE_CACHE: dict[str, _RecentFileState] = {}
+
+
+def _parse_record_ts(ts: Any) -> float | None:
+    if not isinstance(ts, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.timestamp()
+
+
+def _recent_event(line: bytes, seen: set[tuple[str, str]]) -> tuple[float, int, float] | None:
+    if b'"usage"' not in line:
+        return None
+    try:
+        rec = json.loads(line.decode("utf-8", errors="ignore"))
+    except ValueError:
+        return None
+    if not isinstance(rec, dict):
+        return None
+    msg = rec.get("message")
+    msg_id = msg.get("id") if isinstance(msg, dict) else None
+    if isinstance(msg_id, str) and msg_id:
+        req = rec.get("requestId")
+        key = (msg_id, req if isinstance(req, str) else "")
+        if key in seen:
+            return None
+        seen.add(key)
+    ts = _parse_record_ts(rec.get("timestamp"))
+    if ts is None:
+        return None
+    tokens, cost = _extract_tokens_and_cost(rec)
+    if tokens > 0 or cost > 0.0:
+        return (ts, tokens, cost)
+    return None
+
+
+def _read_appended_events(path: Path, state: _RecentFileState) -> None:
+    """Parse only the bytes appended since the last read. A trailing line without a
+    newline is consumed only if it is complete JSON (otherwise it is re-read later)."""
+    try:
+        with path.open("rb") as handle:
+            handle.seek(state.offset)
+            chunk = handle.read()
+    except OSError:
+        return
+    end = chunk.rfind(b"\n") + 1
+    lines = chunk[:end].split(b"\n")
+    tail = chunk[end:]
+    if tail.strip():
+        try:
+            json.loads(tail.decode("utf-8", errors="ignore"))
+        except ValueError:
+            tail = b""
+        else:
+            lines.append(tail)
+            end = len(chunk)
+    state.offset += end
+    for line in lines:
+        event = _recent_event(line, state.seen)
+        if event is not None:
+            state.events.append(event)
+
+
+def inspect_claude_recent_activity(
+    claude_dir: Path | None = None, *, now: datetime
+) -> dict[str, Any]:
+    """Tokens per 5-minute bucket over the last hour (oldest first) and its USD cost."""
+    projects_dir = (claude_dir or (Path.home() / ".claude")) / "projects"
+    if not projects_dir.is_dir():
+        return {}
+    now_ts = now.timestamp()
+    window = RECENT_BUCKETS * RECENT_BUCKET_SEC
+    buckets = [0] * RECENT_BUCKETS
+    cost = 0.0
+    visited: set[str] = set()
+    try:
+        for jsonl in projects_dir.rglob("*.jsonl"):
+            try:
+                st = jsonl.stat()
+            except OSError:
+                continue
+            if st.st_mtime < now_ts - window:
+                continue
+            key = str(jsonl)
+            visited.add(key)
+            state = _RECENT_FILE_CACHE.get(key)
+            if state is None or st.st_size < state.offset:  # new or truncated
+                state = _RECENT_FILE_CACHE[key] = _RecentFileState()
+            if st.st_size > state.offset:
+                _read_appended_events(jsonl, state)
+            # Events only age: once out of the window they never come back.
+            state.events = [e for e in state.events if now_ts - e[0] < window]
+            for ts, tokens, ev_cost in state.events:
+                age = now_ts - ts
+                if age < 0:
+                    continue
+                buckets[RECENT_BUCKETS - 1 - int(age // RECENT_BUCKET_SEC)] += tokens
+                cost += ev_cost
+    except OSError:
+        pass
+    for key in [k for k in _RECENT_FILE_CACHE if k not in visited]:
+        del _RECENT_FILE_CACHE[key]
+    return {"activity_buckets": buckets, "cost_last_hour_usd": round(cost, 2)}
+
+
+def local_utc_offset() -> timedelta:
+    """The machine's current UTC offset."""
+    return datetime.now().astimezone().utcoffset() or timedelta(0)
+
+
+def _bucket_local_day(bucket: str, offset: timedelta) -> str | None:
+    """Local YYYY-MM-DD of a UTC "YYYY-MM-DDTHH" / "YYYY-MM-DD" bucket."""
+    try:
+        if len(bucket) == 13:
+            start = datetime.strptime(bucket, "%Y-%m-%dT%H")
+        elif len(bucket) == 10:
+            start = datetime.strptime(bucket, "%Y-%m-%d")
+        else:
+            return None
+    except ValueError:
+        return None
+    return (start + offset).strftime("%Y-%m-%d")
 
 
 def inspect_claude_jsonl_usage(
@@ -274,24 +493,31 @@ def inspect_claude_jsonl_usage(
     *,
     now: datetime | None = None,
     ttl_sec: float = 60.0,
+    utc_offset: timedelta | None = None,
 ) -> dict[str, int | float]:
-    """Aggregate local today/month Claude Code token and cost totals from JSONL logs."""
+    """Aggregate today/month Claude Code token and cost totals from JSONL logs.
+
+    Days and months follow the local zone (`utc_offset`, default: this machine's).
+    """
     root = claude_dir or (Path.home() / ".claude")
     projects_dir = root / "projects"
     if not projects_dir.is_dir():
         return {}
 
-    ref = now or datetime.now(UTC)
+    offset = local_utc_offset() if utc_offset is None else utc_offset
+    ref_utc = now or datetime.now(UTC)
+    ref = ref_utc.astimezone(UTC).replace(tzinfo=None) + offset
     today_prefix = ref.strftime("%Y-%m-%d")
     month_prefix = ref.strftime("%Y-%m")
-    cache_key = f"{projects_dir}|{today_prefix}"
+    cache_key = f"{projects_dir}|{today_prefix}|{offset.total_seconds()}"
 
     mono_now = time.monotonic()
     cached = _JSONL_SUMMARY_CACHE.get(cache_key)
     if cached is not None and (mono_now - cached[0]) < ttl_sec:
         return cached[1]
 
-    month_start_ts = ref.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+    local_month_start = ref.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    month_start_ts = (local_month_start - offset).replace(tzinfo=UTC).timestamp()
     tokens_today = 0
     tokens_month = 0
     cost_today = 0.0
@@ -314,7 +540,10 @@ def inspect_claude_jsonl_usage(
                 daily = _parse_jsonl_file_daily(jsonl)
                 _JSONL_FILE_CACHE[fkey] = (st.st_mtime_ns, st.st_size, daily)
 
-            for day_key, (tok, cost) in daily.items():
+            for bucket, (tok, cost) in daily.items():
+                day_key = _bucket_local_day(bucket, offset)
+                if day_key is None:
+                    continue
                 if day_key == today_prefix:
                     tokens_today += tok
                     cost_today += cost
@@ -332,6 +561,11 @@ def inspect_claude_jsonl_usage(
     }
     _JSONL_SUMMARY_CACHE[cache_key] = (mono_now, summary)
     return summary
+
+
+def _fit_context_window(limit: int, used_tokens: int) -> int:
+    """Grow an inferred window to 1M when usage already exceeds it (only possible there)."""
+    return 1_000_000 if used_tokens > limit else limit
 
 
 def _infer_ag_context_limit(model_name: str | None) -> int:
@@ -479,7 +713,7 @@ def inspect_antigravity_transcript_usage(
             if session_tok > 0:
                 result["tokens_session"] = session_tok
             if ctx_tok > 0:
-                ctx_limit = _infer_ag_context_limit(model_slug)
+                ctx_limit = _fit_context_window(_infer_ag_context_limit(model_slug), ctx_tok)
                 result["context_used_percent"] = round(
                     min(100.0, (ctx_tok / float(ctx_limit)) * 100.0), 2
                 )
@@ -546,6 +780,61 @@ def _humanize_model_slug(model_slug: str | None) -> str | None:
     return " ".join(out)
 
 
+# Per transcript: (bytes already scanned, largest context any assistant turn reported,
+# session cost so far, (message id, request id) pairs already counted).
+_SESSION_PEAK_CACHE: dict[str, tuple[int, int, float, set[tuple[str, str]]]] = {}
+
+
+def _session_totals(path: Path, size: int) -> tuple[int, float]:
+    """Largest context (input + cache tokens) and estimated USD cost of a session.
+
+    Scans only the bytes appended since the previous call (complete lines), so a long
+    session is read once.
+    """
+    key = str(path)
+    offset, peak, cost, seen = _SESSION_PEAK_CACHE.get(key, (0, 0, 0.0, set()))
+    if size < offset:
+        offset, peak, cost, seen = 0, 0, 0.0, set()
+    if size > offset:
+        try:
+            with path.open("rb") as handle:
+                handle.seek(offset)
+                buf = handle.read(size - offset)
+        except OSError:
+            buf = b""
+        end = buf.rfind(b"\n") + 1
+        for raw in buf[:end].decode("utf-8", errors="ignore").splitlines():
+            if '"usage"' not in raw:
+                continue
+            try:
+                rec = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            msg = rec.get("message")
+            msg_id = msg.get("id") if isinstance(msg, dict) else None
+            if isinstance(msg_id, str) and msg_id:
+                req = rec.get("requestId")
+                ids = (msg_id, req if isinstance(req, str) else "")
+                if ids in seen:
+                    continue
+                seen.add(ids)
+            cost += _extract_tokens_and_cost(rec)[1]
+            usage = msg.get("usage") if isinstance(msg, dict) else None
+            if isinstance(usage, dict):
+                total = 0
+                for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
+                    try:
+                        total += max(0, int(usage.get(k) or 0))
+                    except (TypeError, ValueError):
+                        pass
+                peak = max(peak, total)
+        offset += end
+    _SESSION_PEAK_CACHE[key] = (offset, peak, cost, seen)
+    return peak, cost
+
+
 def inspect_claude_latest_session(
     claude_dir: Path | None = None,
     *,
@@ -595,6 +884,7 @@ def inspect_claude_latest_session(
         if offset > 0 and lines:
             lines = lines[1:]
 
+        session_peak, session_cost = _session_totals(latest_path, int(latest_st.st_size))
         for raw_line in reversed(lines):
             if not raw_line.strip().startswith("{"):
                 continue
@@ -635,7 +925,12 @@ def inspect_claude_latest_session(
                     ctx_tok = in_tok + cc_tok + cr_tok
                     if ctx_tok > 0:
                         raw_m = str(msg.get("model") or info.get("active_model") or "").lower()
-                        win = 1_000_000 if "1m" in raw_m else 200_000
+                        # A session that ever went past 200K has a 1M window, even after
+                        # /compact brought usage back down.
+                        win = _fit_context_window(
+                            1_000_000 if "1m" in raw_m else 200_000,
+                            max(ctx_tok, session_peak),
+                        )
                         info["context_used_percent"] = round(
                             min(100.0, (ctx_tok / float(win)) * 100.0), 2
                         )
@@ -643,12 +938,10 @@ def inspect_claude_latest_session(
                         info["context_tokens_text"] = f"{format_compact_tokens(ctx_tok)}/{win_txt}"
                         info["tokens_session"] = ctx_tok + out_tok
 
-            if (
-                "cwd" in info
-                and "active_model" in info
-                and "context_used_percent" in info
-            ):
+            if "cwd" in info and "active_model" in info and "context_used_percent" in info:
                 break
+        if session_cost > 0:
+            info["cost_session_usd"] = round(session_cost, 2)
     except OSError:
         return {}
 

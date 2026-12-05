@@ -43,7 +43,5 @@ class TerminalLayout:
 
         focus_tid = select_single_focus_tool(enabled, tools, profile, now)
         if focus_tid is not None:
-            return render_single_hud(
-                focus_tid, enabled, tools, telemetry, profile, anim_tick, pal, now
-            )
+            return render_single_hud(focus_tid, tools, telemetry, profile, anim_tick, pal, now)
         return render_multi_cli(enabled, tools, telemetry, profile, anim_tick, pal, now)

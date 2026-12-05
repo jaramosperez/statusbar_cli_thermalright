@@ -1,0 +1,403 @@
+{
+  "trees": [
+    [
+      {
+        "Text": "Sensor",
+        "Children": [
+          {
+            "Text": "DESKTOP",
+            "Children": [
+              {
+                "Text": "AMD Ryzen 9 7950X",
+                "Children": [
+                  {
+                    "Text": "Temperatures",
+                    "Children": [
+                      {
+                        "Text": "Core (Tctl/Tdie)",
+                        "Children": [],
+                        "Value": "71.25 °C"
+                      },
+                      {
+                        "Text": "CCD1 (Tdie)",
+                        "Children": [],
+                        "Value": "65.0 °C"
+                      }
+                    ]
+                  },
+                  {
+                    "Text": "Load",
+                    "Children": [
+                      {
+                        "Text": "CPU Total",
+                        "Children": [],
+                        "Value": "12.5 %"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Text": "NVIDIA GeForce RTX 4090",
+                "Children": [
+                  {
+                    "Text": "Temperatures",
+                    "Children": [
+                      {
+                        "Text": "GPU Hot Spot",
+                        "Children": [],
+                        "Value": "58.35 °C"
+                      },
+                      {
+                        "Text": "GPU Memory",
+                        "Children": [],
+                        "Value": "50 °C"
+                      }
+                    ]
+                  },
+                  {
+                    "Text": "Load",
+                    "Children": [
+                      {
+                        "Text": "GPU Core",
+                        "Children": [],
+                        "Value": "97.45 %"
+                      },
+                      {
+                        "Text": "GPU Memory",
+                        "Children": [],
+                        "Value": "40 %"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "cpu_temp_c": 71.2,
+        "gpu_temp_c": 58.4,
+        "gpu_percent": 97.5
+      }
+    ],
+    [
+      {
+        "Text": "Sensor",
+        "Children": [
+          {
+            "Text": "Intel Core i7 CPU",
+            "Children": [
+              {
+                "Text": "Temps",
+                "Children": [
+                  {
+                    "Text": "CPU Core #1",
+                    "Children": [],
+                    "Value": "40 C"
+                  },
+                  {
+                    "Text": "CPU Package",
+                    "Children": [],
+                    "Value": "-3.05C"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "Text": "Radeon RX",
+            "Children": [
+              {
+                "Text": "Temperatures",
+                "Children": [
+                  {
+                    "Text": "Edge",
+                    "Children": [],
+                    "Value": "44°c"
+                  },
+                  {
+                    "Text": "Junction",
+                    "Children": [],
+                    "Value": "60 °C"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "Text": "GPU",
+            "Children": [
+              {
+                "Text": "D3D 3D",
+                "Children": [],
+                "Value": "150.5%"
+              },
+              {
+                "Text": "D3D Copy",
+                "Children": [],
+                "Value": "5 %"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "cpu_temp_c": null,
+        "gpu_temp_c": 44.0,
+        "gpu_percent": 100.0
+      }
+    ],
+    [
+      {
+        "Text": "Sensor",
+        "Children": [
+          {
+            "Text": "Temperature",
+            "Children": [],
+            "Value": "n/a"
+          },
+          {
+            "Text": "GPU Core load",
+            "Children": [],
+            "Value": "abc"
+          },
+          "junk",
+          {
+            "Text": null,
+            "Children": [],
+            "Value": "1 °C"
+          }
+        ]
+      },
+      {
+        "cpu_temp_c": null,
+        "gpu_temp_c": null,
+        "gpu_percent": null
+      }
+    ],
+    [
+      {
+        "Text": "CPU",
+        "Children": [
+          {
+            "Text": "Temperature",
+            "Children": [
+              {
+                "Text": "Core #1",
+                "Children": [],
+                "Value": "40.05 °C"
+              },
+              {
+                "Text": "Package",
+                "Children": [],
+                "Value": "55 °C"
+              },
+              {
+                "Text": "Core #2",
+                "Children": [],
+                "Value": "45 °C"
+              }
+            ]
+          },
+          {
+            "Text": "GPU Core",
+            "Children": [],
+            "Value": "33 °C"
+          }
+        ]
+      },
+      {
+        "cpu_temp_c": 55.0,
+        "gpu_temp_c": 33.0,
+        "gpu_percent": null
+      }
+    ],
+    [
+      {
+        "Text": "Sensor",
+        "Children": [
+          {
+            "Text": "AMD Ryzen 9 7950X",
+            "ImageURL": "images_icon/cpu.png",
+            "Children": [
+              {
+                "Text": "Temperatures",
+                "Children": [
+                  {
+                    "Text": "CCD1 (Tdie)",
+                    "Value": "65.0 °C",
+                    "Type": "Temperature"
+                  },
+                  {
+                    "Text": "Core (Tctl/Tdie)",
+                    "Value": "71.25 °C",
+                    "SensorId": "/amdcpu/0/temperature/2"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "Text": "AMD Radeon RX 7900 XTX",
+            "ImageURL": "images_icon/ati.png",
+            "Children": [
+              {
+                "Text": "Temperatures",
+                "Children": [
+                  {
+                    "Text": "GPU Hot Spot",
+                    "Value": "80 °C",
+                    "SensorId": "/gpu-amd/0/t/1"
+                  }
+                ]
+              },
+              {
+                "Text": "Load",
+                "Children": [
+                  {
+                    "Text": "GPU Core",
+                    "Value": "33 %"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "cpu_temp_c": 71.2,
+        "gpu_temp_c": 80.0,
+        "gpu_percent": 33.0
+      }
+    ],
+    [
+      {
+        "Text": "Xeon W",
+        "Children": [
+          {
+            "Text": "Temperatures",
+            "Children": [
+              {
+                "Text": "Package",
+                "Children": [],
+                "Value": "55 °C"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "cpu_temp_c": 55.0,
+        "gpu_temp_c": null,
+        "gpu_percent": null
+      }
+    ],
+    [
+      {
+        "Text": 5,
+        "Children": "nope",
+        "Value": 3,
+        "ImageURL": 7
+      },
+      {
+        "cpu_temp_c": null,
+        "gpu_temp_c": null,
+        "gpu_percent": null
+      }
+    ],
+    [
+      {},
+      {
+        "cpu_temp_c": null,
+        "gpu_temp_c": null,
+        "gpu_percent": null
+      }
+    ]
+  ],
+  "celsius": [
+    [
+      "",
+      null
+    ],
+    [
+      "71.25 °C",
+      71.2
+    ],
+    [
+      "-3.05C",
+      -3.0
+    ],
+    [
+      "44°c",
+      44.0
+    ],
+    [
+      "n/a",
+      null
+    ],
+    [
+      "12.35 %",
+      null
+    ],
+    [
+      "150%",
+      null
+    ],
+    [
+      "0.05 %",
+      null
+    ],
+    [
+      "1e3 C",
+      3.0
+    ],
+    [
+      "C",
+      null
+    ]
+  ],
+  "percent": [
+    [
+      "",
+      null
+    ],
+    [
+      "71.25 °C",
+      null
+    ],
+    [
+      "-3.05C",
+      null
+    ],
+    [
+      "44°c",
+      null
+    ],
+    [
+      "n/a",
+      null
+    ],
+    [
+      "12.35 %",
+      12.3
+    ],
+    [
+      "150%",
+      100.0
+    ],
+    [
+      "0.05 %",
+      0.1
+    ],
+    [
+      "1e3 C",
+      null
+    ],
+    [
+      "C",
+      null
+    ]
+  ]
+}

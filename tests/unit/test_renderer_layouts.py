@@ -420,3 +420,70 @@ def test_auto_adaptive_single_focus_and_deep_hud() -> None:
     )
     assert clean_multi.size == (480, 480)
     assert clean_agy_hud.size == (480, 480)
+
+
+def test_activity_band_only_drawn_when_buckets_exist() -> None:
+    from statusbar.models import TerminalViewMode, ToolDetails
+
+    renderer = CanvasRenderer()
+    profile = DashboardProfile(
+        layout=LayoutMode.terminal,
+        terminal_view=TerminalViewMode.detail,
+        enabled_tools=[ToolId.claude_code],
+        theme=ThemeMode.dark,
+    )
+    telemetry = SystemTelemetry()
+    base = _sample_tools()
+
+    def render(details: ToolDetails):
+        tools = dict(base)
+        tools[ToolId.claude_code] = base[ToolId.claude_code].model_copy(update={"details": details})
+        return renderer.render(tools, telemetry, profile, anim_tick=0)
+
+    band_box = (44, 386, 352, 419)
+    no_band = render(ToolDetails()).crop(band_box)
+    bg = no_band.getpixel((0, 0))
+    assert all(px == bg for px in no_band.getdata())
+
+    quiet = render(ToolDetails(activity_buckets=[0] * 12, cost_last_hour_usd=0.0)).crop(band_box)
+    busy = render(
+        ToolDetails(activity_buckets=[0] * 10 + [500, 2000], cost_last_hour_usd=1.5)
+    ).crop(band_box)
+    assert list(quiet.getdata()) != list(no_band.getdata())  # baseline drawn
+    assert list(busy.getdata()) != list(quiet.getdata())  # bars drawn
+
+
+def test_typed_prefix() -> None:
+    from statusbar.renderer.layouts.terminal.formatting import typed_prefix
+
+    now = datetime(2026, 11, 30, 15, 7, 42, tzinfo=UTC)
+    text = "Bash: cargo test"  # 16 chars
+    assert typed_prefix(text, None, now) == text
+    assert typed_prefix(text, now - timedelta(seconds=0.1), now) == "Bash:"
+    assert typed_prefix(text, now - timedelta(seconds=10), now) == text
+    assert typed_prefix(text, now + timedelta(seconds=5), now) == text  # clock skew
+    assert typed_prefix("ñandú✓ok", now, now) == "ña"  # counts chars, not bytes
+
+
+def test_quota_bar_fill_is_a_green_amber_red_gradient() -> None:
+    from PIL import Image, ImageDraw
+
+    from statusbar.renderer.layouts.terminal.palette import DARK_CLI as pal
+    from statusbar.renderer.layouts.terminal.pixels import draw_pixel_bar, gradient_color
+
+    w = 400
+    assert gradient_color(0, w, pal) == pal.bar_green
+    assert gradient_color(199, w, pal) == pal.bar_green  # < 50%
+    assert gradient_color(300, w, pal) == pal.bar_amber  # 75%
+    assert gradient_color(360, w, pal) == pal.bar_red  # 90%
+    assert gradient_color(399, w, pal) == pal.bar_red
+    mid = gradient_color(250, w, pal)  # 62.5%: halfway green -> amber
+    assert mid == tuple((g + a) // 2 for g, a in zip(pal.bar_green, pal.bar_amber, strict=True))
+
+    img = Image.new("RGB", (w, 10), pal.bg)
+    fill, _ = draw_pixel_bar(
+        ImageDraw.Draw(img), 0, 0, w, 10, 95.0, is_thinking=False, anim_tick=0, pal=pal
+    )
+    assert fill == pal.bar_red  # label color stays stepwise
+    assert img.getpixel((0, 5)) == pal.bar_green
+    assert img.getpixel((370, 5)) == pal.bar_red

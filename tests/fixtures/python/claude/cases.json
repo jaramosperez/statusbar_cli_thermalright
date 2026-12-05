@@ -1,0 +1,926 @@
+{
+  "full_session": {
+    "home": "home_full",
+    "oauth_responses": [
+      [
+        200,
+        {
+          "five_hour": {
+            "utilization": 37.456,
+            "resets_at": "2026-11-30T18:00:00Z"
+          },
+          "seven_day": {
+            "utilization": null,
+            "used_percentage": "12",
+            "resets_at": 1765000000
+          }
+        }
+      ]
+    ],
+    "steps": [
+      [
+        "poll",
+        0
+      ],
+      [
+        "ingest",
+        5,
+        {
+          "version": "2.1.81",
+          "model": {
+            "display_name": "Opus 4.6 (1M context) extra long model label"
+          },
+          "workspace": {
+            "current_dir": "D:/repos/statusline-app"
+          },
+          "cost": {
+            "total_cost_usd": 1.4567
+          },
+          "context_window": {
+            "used_percentage": 38.4,
+            "total_input_tokens": 70000,
+            "total_output_tokens": 6400,
+            "context_window_size": 200000
+          },
+          "rate_limits": {
+            "five_hour": {
+              "used_percentage": 44.25,
+              "resets_at": 1764523800
+            },
+            "seven_day": {
+              "used_percentage": 19,
+              "resets_at": "2026-12-04T06:00:00+00:00"
+            }
+          }
+        }
+      ],
+      [
+        "ingest",
+        10,
+        {
+          "event": "thinking_start",
+          "current_action": "  Running   tests\nnow with a very long action description",
+          "cwd": "D:/repos/other-app"
+        }
+      ],
+      [
+        "ingest",
+        12,
+        {
+          "event": "PreToolUse"
+        }
+      ],
+      [
+        "ingest",
+        20,
+        {
+          "event": "stop"
+        }
+      ],
+      [
+        "ingest",
+        25,
+        {
+          "primary_used_percent": 150,
+          "detail_text": "custom detail that is definitely longer than 32 chars",
+          "resets_at": "2026-12-01T00:00:00"
+        }
+      ],
+      [
+        "poll",
+        30
+      ],
+      [
+        "ingest",
+        35,
+        {
+          "event": "thinking_heartbeat",
+          "raw_statusline": {
+            "context_window": {
+              "used_percentage": 55.5
+            }
+          }
+        }
+      ]
+    ],
+    "expected": [
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": "Claude Sonnet 4.5",
+        "primary_quota": {
+          "label": "5h",
+          "used_percent": 37.46,
+          "resets_at": "2026-11-30T18:00:00Z",
+          "detail_text": null
+        },
+        "secondary_quota": {
+          "label": "7d",
+          "used_percent": 12.0,
+          "resets_at": "2025-12-06T05:46:40Z",
+          "detail_text": null
+        },
+        "last_updated": "2026-11-30T15:07:42Z",
+        "source_mode": "oauth",
+        "error_message": null,
+        "details": {
+          "cli_version": "2.1.80",
+          "context_used_percent": 26.5,
+          "context_tokens_text": "53.0K/200K",
+          "cwd_name": "demo-project",
+          "git_branch": "feature/x",
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": 2,
+          "skills_count": 3,
+          "agents_count": 1,
+          "mcps_count": 3,
+          "hooks_count": 4,
+          "tokens_session": 53300,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
+          "cost_session_usd": 0.29,
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            4600,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4600,
+            0
+          ],
+          "cost_last_hour_usd": 0.03
+        }
+      },
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": "Opus 4.6 (1M context) extra\u2026",
+        "primary_quota": {
+          "label": "5h",
+          "used_percent": 44.25,
+          "resets_at": "2025-11-30T17:30:00Z",
+          "detail_text": "$1.46"
+        },
+        "secondary_quota": {
+          "label": "7d",
+          "used_percent": 19.0,
+          "resets_at": "2026-12-04T06:00:00Z",
+          "detail_text": "Ctx 38%"
+        },
+        "last_updated": "2026-11-30T15:07:47Z",
+        "source_mode": "hook",
+        "error_message": null,
+        "details": {
+          "cli_version": "2.1.81",
+          "context_used_percent": 38.4,
+          "context_tokens_text": "76.4K/200.0K",
+          "cwd_name": "demo-project",
+          "git_branch": "feature/x",
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": 2,
+          "skills_count": 3,
+          "agents_count": 1,
+          "mcps_count": 3,
+          "hooks_count": 4,
+          "tokens_session": 76400,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
+          "cost_session_usd": 1.46,
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
+        }
+      },
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "online",
+        "activity": "thinking",
+        "activity_since": "2026-11-30T15:07:52Z",
+        "active_model": "Opus 4.6 (1M context) extra\u2026",
+        "primary_quota": {
+          "label": "5h",
+          "used_percent": 44.25,
+          "resets_at": "2025-11-30T17:30:00Z",
+          "detail_text": "$1.46"
+        },
+        "secondary_quota": {
+          "label": "7d",
+          "used_percent": 19.0,
+          "resets_at": "2026-12-04T06:00:00Z",
+          "detail_text": "Ctx 38%"
+        },
+        "last_updated": "2026-11-30T15:07:52Z",
+        "source_mode": "hook",
+        "error_message": null,
+        "details": {
+          "cli_version": "2.1.81",
+          "context_used_percent": 38.4,
+          "context_tokens_text": "76.4K/200.0K",
+          "cwd_name": "demo-project",
+          "git_branch": "feature/x",
+          "git_modified": null,
+          "current_action": "Running tests now with a very long action descr\u2026",
+          "last_activity_at": "2026-11-30T15:07:52Z",
+          "plugins_count": 2,
+          "skills_count": 3,
+          "agents_count": 1,
+          "mcps_count": 3,
+          "hooks_count": 4,
+          "tokens_session": 76400,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
+          "cost_session_usd": 1.46,
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
+        }
+      },
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "online",
+        "activity": "thinking",
+        "activity_since": "2026-11-30T15:07:54Z",
+        "active_model": "Opus 4.6 (1M context) extra\u2026",
+        "primary_quota": {
+          "label": "5h",
+          "used_percent": 44.25,
+          "resets_at": "2025-11-30T17:30:00Z",
+          "detail_text": "$1.46"
+        },
+        "secondary_quota": {
+          "label": "7d",
+          "used_percent": 19.0,
+          "resets_at": "2026-12-04T06:00:00Z",
+          "detail_text": "Ctx 38%"
+        },
+        "last_updated": "2026-11-30T15:07:54Z",
+        "source_mode": "hook",
+        "error_message": null,
+        "details": {
+          "cli_version": "2.1.81",
+          "context_used_percent": 38.4,
+          "context_tokens_text": "76.4K/200.0K",
+          "cwd_name": "demo-project",
+          "git_branch": "feature/x",
+          "git_modified": null,
+          "current_action": "Running tests now with a very long action descr\u2026",
+          "last_activity_at": "2026-11-30T15:07:52Z",
+          "plugins_count": 2,
+          "skills_count": 3,
+          "agents_count": 1,
+          "mcps_count": 3,
+          "hooks_count": 4,
+          "tokens_session": 76400,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
+          "cost_session_usd": 1.46,
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
+        }
+      },
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": "Opus 4.6 (1M context) extra\u2026",
+        "primary_quota": {
+          "label": "5h",
+          "used_percent": 44.25,
+          "resets_at": "2025-11-30T17:30:00Z",
+          "detail_text": "$1.46"
+        },
+        "secondary_quota": {
+          "label": "7d",
+          "used_percent": 19.0,
+          "resets_at": "2026-12-04T06:00:00Z",
+          "detail_text": "Ctx 38%"
+        },
+        "last_updated": "2026-11-30T15:08:02Z",
+        "source_mode": "hook",
+        "error_message": null,
+        "details": {
+          "cli_version": "2.1.81",
+          "context_used_percent": 38.4,
+          "context_tokens_text": "76.4K/200.0K",
+          "cwd_name": "demo-project",
+          "git_branch": "feature/x",
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": "2026-11-30T15:08:02Z",
+          "plugins_count": 2,
+          "skills_count": 3,
+          "agents_count": 1,
+          "mcps_count": 3,
+          "hooks_count": 4,
+          "tokens_session": 76400,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
+          "cost_session_usd": 1.46,
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
+        }
+      },
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": "Opus 4.6 (1M context) extra\u2026",
+        "primary_quota": {
+          "label": "5h",
+          "used_percent": 100.0,
+          "resets_at": "2026-12-01T00:00:00Z",
+          "detail_text": "custom detail that is definitel\u2026"
+        },
+        "secondary_quota": {
+          "label": "7d",
+          "used_percent": 19.0,
+          "resets_at": "2026-12-04T06:00:00Z",
+          "detail_text": "Ctx 38%"
+        },
+        "last_updated": "2026-11-30T15:08:07Z",
+        "source_mode": "hook",
+        "error_message": null,
+        "details": {
+          "cli_version": "2.1.81",
+          "context_used_percent": 38.4,
+          "context_tokens_text": "76.4K/200.0K",
+          "cwd_name": "demo-project",
+          "git_branch": "feature/x",
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": "2026-11-30T15:08:02Z",
+          "plugins_count": 2,
+          "skills_count": 3,
+          "agents_count": 1,
+          "mcps_count": 3,
+          "hooks_count": 4,
+          "tokens_session": 76400,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
+          "cost_session_usd": 1.46,
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
+        }
+      },
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": "Opus 4.6 (1M context) extra\u2026",
+        "primary_quota": {
+          "label": "5h",
+          "used_percent": 100.0,
+          "resets_at": "2026-12-01T00:00:00Z",
+          "detail_text": "custom detail that is definitel\u2026"
+        },
+        "secondary_quota": {
+          "label": "7d",
+          "used_percent": 19.0,
+          "resets_at": "2026-12-04T06:00:00Z",
+          "detail_text": "Ctx 38%"
+        },
+        "last_updated": "2026-11-30T15:08:12Z",
+        "source_mode": "hook",
+        "error_message": null,
+        "details": {
+          "cli_version": "2.1.81",
+          "context_used_percent": 38.4,
+          "context_tokens_text": "76.4K/200.0K",
+          "cwd_name": "demo-project",
+          "git_branch": "feature/x",
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": "2026-11-30T15:08:02Z",
+          "plugins_count": 2,
+          "skills_count": 3,
+          "agents_count": 1,
+          "mcps_count": 3,
+          "hooks_count": 4,
+          "tokens_session": 76400,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
+          "cost_session_usd": 1.46,
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
+        }
+      },
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "online",
+        "activity": "thinking",
+        "activity_since": "2026-11-30T15:08:17Z",
+        "active_model": "Opus 4.6 (1M context) extra\u2026",
+        "primary_quota": {
+          "label": "5h",
+          "used_percent": 100.0,
+          "resets_at": "2026-12-01T00:00:00Z",
+          "detail_text": "custom detail that is definitel\u2026"
+        },
+        "secondary_quota": {
+          "label": "7d",
+          "used_percent": 19.0,
+          "resets_at": "2026-12-04T06:00:00Z",
+          "detail_text": "Ctx 38%"
+        },
+        "last_updated": "2026-11-30T15:08:17Z",
+        "source_mode": "hook",
+        "error_message": null,
+        "details": {
+          "cli_version": "2.1.81",
+          "context_used_percent": 55.5,
+          "context_tokens_text": "76.4K/200.0K",
+          "cwd_name": "demo-project",
+          "git_branch": "feature/x",
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": "2026-11-30T15:08:17Z",
+          "plugins_count": 2,
+          "skills_count": 3,
+          "agents_count": 1,
+          "mcps_count": 3,
+          "hooks_count": 4,
+          "tokens_session": 76400,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
+          "cost_session_usd": 1.46,
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
+        }
+      }
+    ],
+    "oauth_requests": [
+      {
+        "authorization": "Bearer fixture-token",
+        "user_agent": "claude-code/2.1.80",
+        "beta": "oauth-2025-04-20"
+      }
+    ]
+  },
+  "context_only_statusline": {
+    "home": "home_full",
+    "oauth_responses": [],
+    "steps": [
+      [
+        "ingest",
+        0,
+        {
+          "cost": {
+            "total_cost_usd": "0.5"
+          },
+          "context_window": {
+            "used_percentage": 12.6,
+            "total_output_tokens": 5
+          }
+        }
+      ]
+    ],
+    "expected": [
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": "Claude Sonnet 4.5",
+        "primary_quota": {
+          "label": "Ctx",
+          "used_percent": 12.6,
+          "resets_at": null,
+          "detail_text": "$0.50"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:42Z",
+        "source_mode": "hook",
+        "error_message": null,
+        "details": {
+          "cli_version": "2.1.80",
+          "context_used_percent": 12.6,
+          "context_tokens_text": "53.0K/200K",
+          "cwd_name": "demo-project",
+          "git_branch": "feature/x",
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": 2,
+          "skills_count": 3,
+          "agents_count": 1,
+          "mcps_count": 3,
+          "hooks_count": 4,
+          "tokens_session": 5,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
+          "cost_session_usd": 0.5,
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            4600,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4600,
+            0
+          ],
+          "cost_last_hour_usd": 0.03
+        }
+      }
+    ],
+    "oauth_requests": []
+  },
+  "restore_then_oauth_error": {
+    "home": "home_full",
+    "oauth_responses": [
+      [
+        500,
+        {
+          "error": "boom"
+        }
+      ]
+    ],
+    "steps": [
+      [
+        "restore",
+        "full_session/5"
+      ],
+      [
+        "poll",
+        40
+      ]
+    ],
+    "expected": [
+      null,
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": "Claude Sonnet 4.5",
+        "primary_quota": {
+          "label": "5h",
+          "used_percent": 100.0,
+          "resets_at": "2026-12-01T00:00:00Z",
+          "detail_text": "custom detail that is definitel\u2026"
+        },
+        "secondary_quota": {
+          "label": "7d",
+          "used_percent": 19.0,
+          "resets_at": "2026-12-04T06:00:00Z",
+          "detail_text": "Ctx 38%"
+        },
+        "last_updated": "2026-11-30T15:08:22Z",
+        "source_mode": "hook",
+        "error_message": null,
+        "details": {
+          "cli_version": "2.1.81",
+          "context_used_percent": 26.5,
+          "context_tokens_text": "53.0K/200K",
+          "cwd_name": "demo-project",
+          "git_branch": "feature/x",
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": "2026-11-30T15:08:02Z",
+          "plugins_count": 2,
+          "skills_count": 3,
+          "agents_count": 1,
+          "mcps_count": 3,
+          "hooks_count": 4,
+          "tokens_session": 53300,
+          "tokens_today": 651620,
+          "tokens_month": 658938,
+          "cost_session_usd": 0.29,
+          "cost_today_usd": 1.71,
+          "cost_month_usd": 2.41,
+          "activity_buckets": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "cost_last_hour_usd": 0.0
+        }
+      }
+    ],
+    "oauth_requests": [
+      {
+        "authorization": "Bearer fixture-token",
+        "user_agent": "claude-code/2.1.81",
+        "beta": "oauth-2025-04-20"
+      }
+    ]
+  },
+  "stats_rate_limited": {
+    "home": "home_stats",
+    "oauth_responses": [
+      [
+        429,
+        {}
+      ]
+    ],
+    "steps": [
+      [
+        "poll",
+        0
+      ],
+      [
+        "poll",
+        5
+      ]
+    ],
+    "expected": [
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": {
+          "label": "5h",
+          "used_percent": null,
+          "resets_at": null,
+          "detail_text": "1234 msgs"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:42Z",
+        "source_mode": "passive",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": 0,
+          "skills_count": 0,
+          "agents_count": 0,
+          "mcps_count": 0,
+          "hooks_count": 0,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null,
+          "activity_buckets": null,
+          "cost_last_hour_usd": null
+        }
+      },
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "online",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": {
+          "label": "5h",
+          "used_percent": null,
+          "resets_at": null,
+          "detail_text": "1234 msgs"
+        },
+        "secondary_quota": null,
+        "last_updated": "2026-11-30T15:07:47Z",
+        "source_mode": "passive",
+        "error_message": null,
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": 0,
+          "skills_count": 0,
+          "agents_count": 0,
+          "mcps_count": 0,
+          "hooks_count": 0,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null,
+          "activity_buckets": null,
+          "cost_last_hour_usd": null
+        }
+      }
+    ],
+    "oauth_requests": [
+      {
+        "authorization": "Bearer fixture-token",
+        "user_agent": "claude-code/2.1.0",
+        "beta": "oauth-2025-04-20"
+      }
+    ]
+  },
+  "missing_claude_dir": {
+    "home": "home_missing",
+    "oauth_responses": [],
+    "steps": [
+      [
+        "poll",
+        0
+      ]
+    ],
+    "expected": [
+      {
+        "tool_id": "claude_code",
+        "display_name": "Claude Code",
+        "icon_key": "claude_code",
+        "connection": "unconfigured",
+        "activity": "idle",
+        "activity_since": null,
+        "active_model": null,
+        "primary_quota": null,
+        "secondary_quota": null,
+        "last_updated": null,
+        "source_mode": "passive",
+        "error_message": "~/.claude not found",
+        "details": {
+          "cli_version": null,
+          "context_used_percent": null,
+          "context_tokens_text": null,
+          "cwd_name": null,
+          "git_branch": null,
+          "git_modified": null,
+          "current_action": null,
+          "last_activity_at": null,
+          "plugins_count": null,
+          "skills_count": null,
+          "agents_count": null,
+          "mcps_count": null,
+          "hooks_count": null,
+          "tokens_session": null,
+          "tokens_today": null,
+          "tokens_month": null,
+          "cost_session_usd": null,
+          "cost_today_usd": null,
+          "cost_month_usd": null,
+          "activity_buckets": null,
+          "cost_last_hour_usd": null
+        }
+      }
+    ],
+    "oauth_requests": []
+  }
+}

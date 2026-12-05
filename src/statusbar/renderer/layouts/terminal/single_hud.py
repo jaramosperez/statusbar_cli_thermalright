@@ -1,15 +1,14 @@
-"""Single-Agent Deep HUD: one tool in full detail, peers summarized in the prompt bar.
+"""Single-Agent Deep HUD: one tool in full detail.
 
 Vertical structure (480x480, 12px side gutters, right edge at x=468):
 
     header      sprite + "<TOOL> CLI" + clock
     ENV         model | version | hooks
-    PWD         cwd | branch | +modified            (optional)
     CONTEXT     label + [bar]                        (optional)
     5H / WK     two quota rows, each label + [bar]
     activity    spinner "Deliberating" | quote | idle state
-    ecosystem   P/Sk/Ag/MCP, TOK, USD                (optional, clipped at y=382)
-    prompt      "> █" + peer tools          (y=394)
+    ecosystem   P/Sk/Ag/MCP, TOK, USD                (optional, clipped above the band)
+    activity    last-hour sparkline + $/h            (optional, y=384..418)
     status      ">> mode·fps" + telemetry   (y=436)
 """
 
@@ -34,13 +33,13 @@ from statusbar.renderer.layouts.terminal.formatting import (
     cpu_ram_text,
     fmt_usd,
     hourly_label_and_text,
+    typed_prefix,
     weekly_label_and_text,
 )
 from statusbar.renderer.layouts.terminal.palette import BADGE_NAMES, TerminalPalette
 from statusbar.renderer.layouts.terminal.pixels import (
     bar_colors,
     draw_pixel_bar,
-    draw_pixel_diamond,
     draw_pixel_spinner,
     draw_pixel_sprite,
 )
@@ -48,20 +47,16 @@ from statusbar.renderer.themes import RGB, load_font
 from statusbar.renderer.widgets import draw_text_clipped, to_single_line
 
 RIGHT = 468
-ECO_BOTTOM = 382
+ECO_BOTTOM = 422
+# Last-hour activity band (sparkline + burn rate) above the status-line divider.
+BAND_TOP = 384
+BAND_BARS_H = 28
 
 IDLE_QUOTES: tuple[tuple[str, str], ...] = (
     ("Make it work, make it right, make it fast.", "Kent Beck"),
     ("Simplicity is prerequisite for reliability.", "Edsger Dijkstra"),
     ("First, solve the problem. Then, write code.", "John Johnson"),
 )
-
-_CONN_SHORT = {
-    ConnectionState.online: "ok",
-    ConnectionState.stale: "stale",
-    ConnectionState.offline: "off",
-    ConnectionState.unconfigured: "off",
-}
 
 Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
 
@@ -125,7 +120,6 @@ class _Hud:
 
 def render_single_hud(
     focus_tid: ToolId,
-    enabled: list[ToolId],
     tools: dict[ToolId, ToolStatus],
     telemetry: SystemTelemetry,
     profile: DashboardProfile,
@@ -149,7 +143,7 @@ def render_single_hud(
     _draw_header(hud, focus_tid)
     _draw_env_row(hud, status)
 
-    y = _draw_pwd_row(hud, details, 60)
+    y = 60
     hud.divider(y)
     y += 6
 
@@ -171,9 +165,10 @@ def render_single_hud(
     _draw_activity(hud, status, y, has_cached_quotas=has_cached_quotas)
     y += 56
 
-    _draw_ecosystem(hud, details, y)
-    hud.divider(386)
-    _draw_prompt_bar(hud, focus_tid, enabled, tools)
+    has_band = details.activity_buckets is not None
+    _draw_ecosystem(hud, details, y, bottom=BAND_TOP - 4 if has_band else ECO_BOTTOM)
+    if has_band:
+        _draw_activity_band(hud, details, accent=pal.badge_bg[focus_tid])
     hud.divider(426)
     _draw_status_line(hud, telemetry)
     return img
@@ -195,8 +190,40 @@ def _draw_header(hud: _Hud, focus_tid: ToolId) -> None:
 
     clk_w = int(draw.textlength(local_clock, font=f.sm_bold))
     draw.text((RIGHT - clk_w, 8), local_clock, font=f.sm_bold, fill=pal.muted)
-    if pipe2_x + 14 < RIGHT - clk_w - 8:
-        draw.line([pipe2_x + 12, 17, RIGHT - clk_w - 8, 17], fill=pal.divider, width=1)
+    clock_x = RIGHT - clk_w
+    _draw_heartbeat(hud, clock_x)
+    if pipe2_x + 14 < clock_x - 14:
+        draw.line([pipe2_x + 12, 17, clock_x - 14, 17], fill=pal.divider, width=1)
+
+
+def _draw_heartbeat(hud: _Hud, clock_x: int) -> None:
+    """4x4 dot left of the clock, on every other wall-clock second (works at idle fps)."""
+    on = hud.now.second % 2 == 0
+    color = hud.pal.bar_green if on else hud.pal.divider
+    hud.draw.rectangle([clock_x - 9, 13, clock_x - 6, 16], fill=color)
+
+
+def _draw_activity_band(hud: _Hud, details: ToolDetails, *, accent: RGB) -> None:
+    """`1h ▁▂▅█▇▃  $X.XX/h`: tokens per 5 min over the last hour, oldest first."""
+    draw, pal, f = hud.draw, hud.pal, hud.fonts
+    buckets = list(details.activity_buckets or [])[-12:]
+    draw.text((12, BAND_TOP + 8), "1h", font=f.sm_bold, fill=pal.muted)
+    base_y = BAND_TOP + 34
+    draw.line([44, base_y, 44 + 12 * 26 - 4 - 1, base_y], fill=pal.divider, width=1)
+    peak = max(buckets, default=0)
+    for i, v in enumerate(buckets):
+        if v <= 0 or peak <= 0:
+            continue
+        h = max(1, (BAND_BARS_H * v + peak // 2) // peak)
+        x = 44 + i * 26
+        if i < len(buckets) - 1:
+            color = pal.bar_green_dim
+        else:  # newest bucket: tool accent while thinking
+            color = accent if hud.is_thinking else pal.bar_green
+        draw.rectangle([x, base_y - h, x + 21, base_y - 1], fill=color)
+    rate = f"{fmt_usd(details.cost_last_hour_usd or 0.0)}/h"
+    rate_w = int(draw.textlength(rate, font=f.sm_bold))
+    draw.text((RIGHT - rate_w, BAND_TOP + 8), rate, font=f.sm_bold, fill=pal.gold_label)
 
 
 def _draw_env_row(hud: _Hud, status: ToolStatus) -> None:
@@ -225,26 +252,6 @@ def _draw_env_row(hud: _Hud, status: ToolStatus) -> None:
             fill=pal.blue_label,
             max_width=max(20, RIGHT - env_x),
         )
-
-
-def _draw_pwd_row(hud: _Hud, details: ToolDetails, y: int) -> int:
-    """`◆ PWD: <cwd> | <branch> | +N` — only when workspace info exists."""
-    if not (details.cwd_name or details.git_branch):
-        return y
-    draw, pal, f = hud.draw, hud.pal, hud.fonts
-    draw_pixel_diamond(draw, 17, y + 10, pal.cyan_label)
-    draw.text((27, y), "PWD:", font=f.md_bold, fill=pal.cyan_label)
-    parts: list[str] = []
-    if details.cwd_name:
-        parts.append(to_single_line(details.cwd_name))
-    if details.git_branch:
-        parts.append(to_single_line(details.git_branch))
-    if details.git_modified is not None:
-        parts.append(f"+{details.git_modified}")
-    draw_text_clipped(
-        draw, (74, y), " | ".join(parts), font=f.md, fill=pal.text, max_width=RIGHT - 74
-    )
-    return y + 26
 
 
 def _draw_context(hud: _Hud, details: ToolDetails, y: int) -> int:
@@ -329,7 +336,11 @@ def _draw_thinking(hud: _Hud, status: ToolStatus, y: int) -> None:
     draw_text_clipped(
         draw,
         (38, y + 29),
-        status.details.current_action or "Streaming response",
+        typed_prefix(
+            status.details.current_action or "Streaming response",
+            status.details.last_activity_at,
+            hud.now,
+        ),
         font=f.md,
         fill=pal.secondary,
         max_width=RIGHT - 38,
@@ -379,8 +390,8 @@ def _draw_idle(hud: _Hud, status: ToolStatus, y: int, *, has_cached_quotas: bool
     )
 
 
-def _draw_ecosystem(hud: _Hud, details: ToolDetails, y: int) -> None:
-    """Optional plugin/skill/agent/MCP counts, token totals and USD cost, clipped at y=382."""
+def _draw_ecosystem(hud: _Hud, details: ToolDetails, y: int, *, bottom: int) -> None:
+    """Optional plugin/skill/agent/MCP counts, token totals and USD cost, clipped at `bottom`."""
     eco_parts = [
         f"{label}:{cnt}"
         for label, cnt in (
@@ -398,14 +409,14 @@ def _draw_ecosystem(hud: _Hud, details: ToolDetails, y: int) -> None:
         v is not None
         for v in (details.cost_session_usd, details.cost_today_usd, details.cost_month_usd)
     )
-    if not (eco_parts or has_tokens or has_usd) or y + 24 > ECO_BOTTOM:
+    if not (eco_parts or has_tokens or has_usd) or y + 24 > bottom:
         return
 
     draw, pal, f = hud.draw, hud.pal, hud.fonts
     hud.divider(y)
     y += 6
 
-    if eco_parts and y + 20 <= ECO_BOTTOM:
+    if eco_parts and y + 20 <= bottom:
         draw.rectangle([14, y + 5, 22, y + 13], fill=pal.purple)
         draw_text_clipped(
             draw,
@@ -417,7 +428,7 @@ def _draw_ecosystem(hud: _Hud, details: ToolDetails, y: int) -> None:
         )
         y += 24
 
-    if has_tokens and y + 22 <= ECO_BOTTOM:
+    if has_tokens and y + 22 <= bottom:
         draw.text((12, y), "TOK:", font=f.md_bold, fill=pal.bar_green)
         tok_parts: list[str] = []
         if details.tokens_session:
@@ -431,7 +442,7 @@ def _draw_ecosystem(hud: _Hud, details: ToolDetails, y: int) -> None:
         )
         y += 26
 
-    if has_usd and y + 22 <= ECO_BOTTOM:
+    if has_usd and y + 22 <= bottom:
         draw.text((12, y), "USD:", font=f.md_bold, fill=pal.secondary)
         cost_parts: list[str] = []
         if details.cost_session_usd is not None:
@@ -448,37 +459,6 @@ def _draw_ecosystem(hud: _Hud, details: ToolDetails, y: int) -> None:
             fill=pal.gold_label,
             max_width=RIGHT - 60,
         )
-
-
-def _draw_prompt_bar(
-    hud: _Hud,
-    focus_tid: ToolId,
-    enabled: list[ToolId],
-    tools: dict[ToolId, ToolStatus],
-) -> None:
-    """`> █ cursor 77% | antigravity off` — blinking cursor + peer tool summary."""
-    draw, pal, f = hud.draw, hud.pal, hud.fonts
-    draw.text((12, 394), ">", font=f.md_bold, fill=pal.muted)
-    if (not hud.is_thinking) or (hud.anim_tick % 2 == 0):
-        draw.rectangle([28, 395, 38, 415], fill=pal.text)
-    else:
-        draw.rectangle([28, 395, 38, 415], outline=pal.secondary, width=1)
-
-    peer_parts: list[str] = []
-    for pid in (tid for tid in enabled if tid != focus_tid):
-        pst = tools.get(pid) or ToolStatus.default_for(pid)
-        if pst.primary_quota and pst.primary_quota.used_percent is not None:
-            peer_parts.append(f"{BADGE_NAMES[pid]} {pst.primary_quota.used_percent:.0f}%")
-        else:
-            peer_parts.append(f"{BADGE_NAMES[pid]} {_CONN_SHORT[pst.connection]}")
-    draw_text_clipped(
-        draw,
-        (47, 395),
-        " | ".join(peer_parts) if peer_parts else "single focus",
-        font=f.md,
-        fill=pal.secondary,
-        max_width=RIGHT - 47,
-    )
 
 
 def _draw_status_line(hud: _Hud, telemetry: SystemTelemetry) -> None:

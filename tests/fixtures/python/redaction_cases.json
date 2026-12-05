@@ -1,0 +1,50 @@
+[
+  [
+    "401 for Authorization: Bearer sk-ant-oat01-abcdefghijklmnop",
+    "401 for Authorization: Bearer ***"
+  ],
+  [
+    "GET https://api.example.com/usage?token=s3cr3tvalue123&x=1",
+    "GET https://api.example.com/usage?token=***&x=1"
+  ],
+  [
+    "csrf_token=deadbeefdeadbeefdeadbeef failed",
+    "csrf_token=*** failed"
+  ],
+  [
+    "bad key eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlc2ln end",
+    "bad key *** end"
+  ],
+  [
+    "Connection refused to 127.0.0.1:52011",
+    "Connection refused to 127.0.0.1:52011"
+  ],
+  [
+    "Session expired (401)",
+    "Session expired (401)"
+  ],
+  [
+    "api_key: \"abcd1234efgh\" and password=hunter22",
+    "api_key: \"***\" and password=***"
+  ],
+  [
+    "ghp_abcdefghijklmnopqrstuv token",
+    "*** token"
+  ],
+  [
+    "x-codeium-csrf-token: 0f9e8d7c6b5a4321",
+    "x-codeium-csrf-token: ***"
+  ],
+  [
+    "authorization: Basic dXNlcjpwYXNzd29yZA==",
+    "authorization: Basic ***"
+  ],
+  [
+    "key sk-ant-api03-abcdefghijklmnopqrstuvwx used",
+    "key *** used"
+  ],
+  [
+    "ünïcödé token=abcdéf12345 ok",
+    "ünïcödé token=*** ok"
+  ]
+]

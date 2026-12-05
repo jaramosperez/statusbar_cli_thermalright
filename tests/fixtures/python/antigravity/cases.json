@@ -1,0 +1,1773 @@
+{
+  "rpc_quota_cases": [
+    [
+      {
+        "userStatus": {
+          "cascadeModelConfigData": {
+            "clientModelConfigs": [
+              {
+                "label": "Gemini 3 Pro (High)",
+                "modelOrAlias": {
+                  "model": "MODEL_GEMINI_3_PRO"
+                },
+                "quotaInfo": {
+                  "remainingFraction": 1.0,
+                  "resetTime": "2026-11-30T20:00:00Z"
+                }
+              },
+              {
+                "label": "Claude Sonnet 4.5",
+                "modelOrAlias": {
+                  "model": "MODEL_CLAUDE_45"
+                },
+                "quotaInfo": {
+                  "remainingFraction": 0.4,
+                  "resetTime": "2026-11-30T18:00:00Z"
+                }
+              },
+              "junk"
+            ]
+          },
+          "planStatus": {
+            "availablePromptCredits": 720,
+            "planInfo": {
+              "monthlyPromptCredits": 1000
+            }
+          }
+        }
+      },
+      null,
+      [
+        {
+          "label": "CLD",
+          "used_percent": 60.0,
+          "resets_at": "2026-11-30T18:00:00Z",
+          "detail_text": null
+        },
+        {
+          "label": "CRD",
+          "used_percent": 28.0,
+          "resets_at": null,
+          "detail_text": "720 left"
+        },
+        "Claude Sonnet 4.5"
+      ]
+    ],
+    [
+      {
+        "userStatus": {
+          "cascadeModelConfigData": {
+            "clientModelConfigs": [
+              {
+                "label": "Gemini 3 Pro (High)",
+                "modelOrAlias": {
+                  "model": "MODEL_GEMINI_3_PRO"
+                },
+                "quotaInfo": {
+                  "remainingFraction": 1.0,
+                  "resetTime": "2026-11-30T20:00:00Z"
+                }
+              },
+              {
+                "label": "Claude Sonnet 4.5",
+                "modelOrAlias": {
+                  "model": "MODEL_CLAUDE_45"
+                },
+                "quotaInfo": {
+                  "remainingFraction": 0.4,
+                  "resetTime": "2026-11-30T18:00:00Z"
+                }
+              },
+              "junk"
+            ]
+          },
+          "planStatus": {
+            "availablePromptCredits": 720,
+            "planInfo": {
+              "monthlyPromptCredits": 1000
+            }
+          }
+        }
+      },
+      "Gemini 3 Pro (High)",
+      [
+        {
+          "label": "GEM",
+          "used_percent": 0.0,
+          "resets_at": "2026-11-30T20:00:00Z",
+          "detail_text": null
+        },
+        {
+          "label": "CRD",
+          "used_percent": 28.0,
+          "resets_at": null,
+          "detail_text": "720 left"
+        },
+        "Gemini 3 Pro (High)"
+      ]
+    ],
+    [
+      {
+        "userStatus": {
+          "cascadeModelConfigData": {
+            "clientModelConfigs": [
+              {
+                "label": "Gemini 3 Pro (High)",
+                "modelOrAlias": {
+                  "model": "MODEL_GEMINI_3_PRO"
+                },
+                "quotaInfo": {
+                  "remainingFraction": 1.0,
+                  "resetTime": "2026-11-30T20:00:00Z"
+                }
+              },
+              {
+                "label": "Claude Sonnet 4.5",
+                "modelOrAlias": {
+                  "model": "MODEL_CLAUDE_45"
+                },
+                "quotaInfo": {
+                  "remainingFraction": 0.4,
+                  "resetTime": "2026-11-30T18:00:00Z"
+                }
+              },
+              "junk"
+            ]
+          },
+          "planStatus": {
+            "availablePromptCredits": 720,
+            "planInfo": {
+              "monthlyPromptCredits": 1000
+            }
+          }
+        }
+      },
+      "model_claude_45",
+      [
+        {
+          "label": "CLD",
+          "used_percent": 60.0,
+          "resets_at": "2026-11-30T18:00:00Z",
+          "detail_text": null
+        },
+        {
+          "label": "CRD",
+          "used_percent": 28.0,
+          "resets_at": null,
+          "detail_text": "720 left"
+        },
+        "Claude Sonnet 4.5"
+      ]
+    ],
+    [
+      {
+        "userStatus": {
+          "modelConfigs": [
+            {
+              "label": "",
+              "modelOrAlias": {
+                "model": "gpt-oss-120b"
+              },
+              "quotaInfo": {
+                "remainingFraction": 0.25
+              }
+            }
+          ]
+        }
+      },
+      "anything",
+      [
+        {
+          "label": "GPT",
+          "used_percent": 75.0,
+          "resets_at": null,
+          "detail_text": null
+        },
+        null,
+        "gpt-oss-120b"
+      ]
+    ],
+    [
+      {
+        "userStatus": {
+          "modelConfigs": [
+            {
+              "label": "",
+              "modelOrAlias": {
+                "model": "gpt-oss-120b"
+              },
+              "quotaInfo": {
+                "remainingFraction": 0.25
+              }
+            }
+          ]
+        }
+      },
+      null,
+      [
+        {
+          "label": "GPT",
+          "used_percent": 75.0,
+          "resets_at": null,
+          "detail_text": null
+        },
+        null,
+        "gpt-oss-120b"
+      ]
+    ],
+    [
+      {
+        "userStatus": {
+          "planStatus": {
+            "availablePromptCredits": 1500,
+            "planInfo": {
+              "monthlyPromptCredits": 1000
+            }
+          }
+        }
+      },
+      null,
+      [
+        null,
+        {
+          "label": "CRD",
+          "used_percent": 0.0,
+          "resets_at": null,
+          "detail_text": "1500 left"
+        },
+        null
+      ]
+    ],
+    [
+      {},
+      null,
+      [
+        {
+          "label": "POOL",
+          "used_percent": 0.0,
+          "resets_at": null,
+          "detail_text": "Connected"
+        },
+        null,
+        null
+      ]
+    ],
+    [
+      {
+        "userStatus": {},
+        "modelConfigs": [
+          {
+            "label": "X",
+            "modelOrAlias": {
+              "model": "y"
+            }
+          }
+        ]
+      },
+      null,
+      [
+        {
+          "label": "POOL",
+          "used_percent": null,
+          "resets_at": null,
+          "detail_text": null
+        },
+        null,
+        "X"
+      ]
+    ],
+    [
+      {
+        "modelConfigs": [
+          {
+            "label": null,
+            "modelOrAlias": {
+              "model": "MODEL_ORCHESTRATOR"
+            }
+          }
+        ]
+      },
+      null,
+      [
+        {
+          "label": "GEM",
+          "used_percent": null,
+          "resets_at": null,
+          "detail_text": null
+        },
+        null,
+        "MODEL_ORCHESTRATOR"
+      ]
+    ],
+    [
+      {
+        "userStatus": {
+          "planStatus": {
+            "availablePromptCredits": 0,
+            "planInfo": {
+              "monthlyPromptCredits": 0
+            }
+          }
+        }
+      },
+      null,
+      [
+        {
+          "label": "POOL",
+          "used_percent": 0.0,
+          "resets_at": null,
+          "detail_text": "Connected"
+        },
+        null,
+        null
+      ]
+    ]
+  ],
+  "statusline_quota_cases": [
+    [
+      {
+        "quota": {
+          "gemini_5h": {
+            "remaining_fraction": 0.7,
+            "reset_in_seconds": 3600
+          },
+          "claude_5h": {
+            "remaining_fraction": 0.2,
+            "reset_time": "2026-11-30T19:00:00Z"
+          },
+          "weekly_all": {
+            "remaining_fraction": 0.9,
+            "reset_in_seconds": 400000
+          },
+          "gpt_window": {
+            "remaining_fraction": 0.1,
+            "reset_in_seconds": 90000.5
+          },
+          "credits": {
+            "remaining_amount": 812.9
+          },
+          "old": {
+            "remaining_fraction": 0.0,
+            "disabled": true
+          }
+        }
+      },
+      null,
+      [
+        {
+          "label": "CLD",
+          "used_percent": 80.0,
+          "resets_at": "2026-11-30T19:00:00Z",
+          "detail_text": null
+        },
+        {
+          "label": "7d",
+          "used_percent": 90.0,
+          "resets_at": "2026-12-01T16:07:42Z",
+          "detail_text": null
+        }
+      ]
+    ],
+    [
+      {
+        "quota": {
+          "gemini_5h": {
+            "remaining_fraction": 0.7,
+            "reset_in_seconds": 3600
+          },
+          "claude_5h": {
+            "remaining_fraction": 0.2,
+            "reset_time": "2026-11-30T19:00:00Z"
+          },
+          "weekly_all": {
+            "remaining_fraction": 0.9,
+            "reset_in_seconds": 400000
+          },
+          "gpt_window": {
+            "remaining_fraction": 0.1,
+            "reset_in_seconds": 90000.5
+          },
+          "credits": {
+            "remaining_amount": 812.9
+          },
+          "old": {
+            "remaining_fraction": 0.0,
+            "disabled": true
+          }
+        }
+      },
+      "Gemini 3 Pro",
+      [
+        {
+          "label": "GEM",
+          "used_percent": 30.0,
+          "resets_at": "2026-11-30T16:07:42Z",
+          "detail_text": null
+        },
+        {
+          "label": "7d",
+          "used_percent": 90.0,
+          "resets_at": "2026-12-01T16:07:42Z",
+          "detail_text": null
+        }
+      ]
+    ],
+    [
+      {
+        "quota": {
+          "gemini_5h": {
+            "remaining_fraction": 0.7,
+            "reset_in_seconds": 3600
+          },
+          "claude_5h": {
+            "remaining_fraction": 0.2,
+            "reset_time": "2026-11-30T19:00:00Z"
+          },
+          "weekly_all": {
+            "remaining_fraction": 0.9,
+            "reset_in_seconds": 400000
+          },
+          "gpt_window": {
+            "remaining_fraction": 0.1,
+            "reset_in_seconds": 90000.5
+          },
+          "credits": {
+            "remaining_amount": 812.9
+          },
+          "old": {
+            "remaining_fraction": 0.0,
+            "disabled": true
+          }
+        }
+      },
+      "claude-opus",
+      [
+        {
+          "label": "CLD",
+          "used_percent": 80.0,
+          "resets_at": "2026-11-30T19:00:00Z",
+          "detail_text": null
+        },
+        {
+          "label": "7d",
+          "used_percent": 90.0,
+          "resets_at": "2026-12-01T16:07:42Z",
+          "detail_text": null
+        }
+      ]
+    ],
+    [
+      {
+        "quota": {
+          "a": {
+            "remaining_fraction": 0.5
+          },
+          "b": {
+            "remaining_fraction": 0.5
+          }
+        }
+      },
+      null,
+      [
+        {
+          "label": "POOL",
+          "used_percent": 50.0,
+          "resets_at": null,
+          "detail_text": null
+        },
+        null
+      ]
+    ],
+    [
+      {
+        "quota": {
+          "credit_pool": {
+            "remaining_fraction": 0.25,
+            "remaining_amount": 10
+          }
+        }
+      },
+      null,
+      [
+        null,
+        {
+          "label": "CRD",
+          "used_percent": 75.0,
+          "resets_at": null,
+          "detail_text": "10 left"
+        }
+      ]
+    ],
+    [
+      {
+        "quota": {
+          "only_disabled": {
+            "disabled": true,
+            "remaining_fraction": 0.3
+          }
+        }
+      },
+      null,
+      [
+        {
+          "label": "POOL",
+          "used_percent": 70.0,
+          "resets_at": null,
+          "detail_text": null
+        },
+        null
+      ]
+    ],
+    [
+      {
+        "quota": {
+          "x": "not a dict"
+        }
+      },
+      null,
+      [
+        null,
+        null
+      ]
+    ],
+    [
+      {
+        "quota": {}
+      },
+      null,
+      [
+        null,
+        null
+      ]
+    ],
+    [
+      {
+        "no_quota": 1
+      },
+      null,
+      [
+        null,
+        null
+      ]
+    ],
+    [
+      {
+        "quota": {
+          "gemini_hourly": {
+            "reset_in_seconds": -5
+          }
+        }
+      },
+      "gemini",
+      [
+        {
+          "label": "GEM",
+          "used_percent": null,
+          "resets_at": null,
+          "detail_text": null
+        },
+        null
+      ]
+    ]
+  ],
+  "running_cases": [
+    [
+      {
+        "conversations": [
+          {
+            "state": {
+              "runState": "RUN_STATE_IDLE"
+            }
+          },
+          {
+            "state": {
+              "runState": "RUN_STATE_RUNNING"
+            }
+          }
+        ]
+      },
+      true
+    ],
+    [
+      {
+        "conversations": [
+          {
+            "state": {
+              "runState": "RUN_STATE_IDLE"
+            }
+          },
+          "junk"
+        ]
+      },
+      false
+    ],
+    [
+      {},
+      false
+    ],
+    [
+      {
+        "conversations": 3
+      },
+      false
+    ]
+  ],
+  "scenarios": {
+    "rpc_session": {
+      "discovery": [
+        [
+          "127.0.0.1:52011",
+          "csrf-1"
+        ],
+        [
+          "http://localhost:52012/",
+          "csrf-2"
+        ]
+      ],
+      "responses": [
+        [
+          "GetUserStatus",
+          200,
+          {
+            "userStatus": {
+              "cascadeModelConfigData": {
+                "clientModelConfigs": [
+                  {
+                    "label": "Gemini 3 Pro (High)",
+                    "modelOrAlias": {
+                      "model": "MODEL_GEMINI_3_PRO"
+                    },
+                    "quotaInfo": {
+                      "remainingFraction": 1.0,
+                      "resetTime": "2026-11-30T20:00:00Z"
+                    }
+                  },
+                  {
+                    "label": "Claude Sonnet 4.5",
+                    "modelOrAlias": {
+                      "model": "MODEL_CLAUDE_45"
+                    },
+                    "quotaInfo": {
+                      "remainingFraction": 0.4,
+                      "resetTime": "2026-11-30T18:00:00Z"
+                    }
+                  },
+                  "junk"
+                ]
+              },
+              "planStatus": {
+                "availablePromptCredits": 720,
+                "planInfo": {
+                  "monthlyPromptCredits": 1000
+                }
+              }
+            }
+          }
+        ],
+        [
+          "ListConversations",
+          200,
+          {
+            "conversations": [
+              {
+                "state": {
+                  "runState": "RUN_STATE_IDLE"
+                }
+              },
+              {
+                "state": {
+                  "runState": "RUN_STATE_RUNNING"
+                }
+              }
+            ]
+          }
+        ],
+        [
+          "GetUserStatus",
+          200,
+          {
+            "userStatus": {
+              "cascadeModelConfigData": {
+                "clientModelConfigs": [
+                  {
+                    "label": "Gemini 3 Pro (High)",
+                    "modelOrAlias": {
+                      "model": "MODEL_GEMINI_3_PRO"
+                    },
+                    "quotaInfo": {
+                      "remainingFraction": 1.0,
+                      "resetTime": "2026-11-30T20:00:00Z"
+                    }
+                  },
+                  {
+                    "label": "Claude Sonnet 4.5",
+                    "modelOrAlias": {
+                      "model": "MODEL_CLAUDE_45"
+                    },
+                    "quotaInfo": {
+                      "remainingFraction": 0.4,
+                      "resetTime": "2026-11-30T18:00:00Z"
+                    }
+                  },
+                  "junk"
+                ]
+              },
+              "planStatus": {
+                "availablePromptCredits": 720,
+                "planInfo": {
+                  "monthlyPromptCredits": 1000
+                }
+              }
+            }
+          }
+        ],
+        [
+          "ListConversations",
+          500,
+          {}
+        ],
+        [
+          "GetUserStatus",
+          500,
+          {}
+        ],
+        [
+          "GetUserStatus",
+          200,
+          {
+            "userStatus": {
+              "modelConfigs": [
+                {
+                  "label": "",
+                  "modelOrAlias": {
+                    "model": "gpt-oss-120b"
+                  },
+                  "quotaInfo": {
+                    "remainingFraction": 0.25
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        [
+          "ListConversations",
+          200,
+          {
+            "conversations": [
+              {
+                "state": {
+                  "runState": "RUN_STATE_IDLE"
+                }
+              },
+              "junk"
+            ]
+          }
+        ]
+      ],
+      "steps": [
+        [
+          "poll",
+          0
+        ],
+        [
+          "poll",
+          5
+        ],
+        [
+          "poll",
+          10
+        ],
+        [
+          "poll",
+          15
+        ]
+      ],
+      "expected": [
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "online",
+          "activity": "thinking",
+          "activity_since": "2026-11-30T15:07:42Z",
+          "active_model": "Gemini 3 Pro (High)",
+          "primary_quota": {
+            "label": "GEM",
+            "used_percent": 0.0,
+            "resets_at": "2026-11-30T20:00:00Z",
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "CRD",
+            "used_percent": 28.0,
+            "resets_at": null,
+            "detail_text": "720 left"
+          },
+          "last_updated": "2026-11-30T15:07:42Z",
+          "source_mode": "local_rpc",
+          "error_message": null,
+          "details": {
+            "cli_version": null,
+            "context_used_percent": 15.0,
+            "context_tokens_text": "150.0K/1M",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": "Active conversation",
+            "last_activity_at": "2026-11-30T15:07:42Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 354060,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "online",
+          "activity": "thinking",
+          "activity_since": "2026-11-30T15:07:42Z",
+          "active_model": "Gemini 3 Pro (High)",
+          "primary_quota": {
+            "label": "GEM",
+            "used_percent": 0.0,
+            "resets_at": "2026-11-30T20:00:00Z",
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "CRD",
+            "used_percent": 28.0,
+            "resets_at": null,
+            "detail_text": "720 left"
+          },
+          "last_updated": "2026-11-30T15:07:47Z",
+          "source_mode": "local_rpc",
+          "error_message": null,
+          "details": {
+            "cli_version": null,
+            "context_used_percent": 15.0,
+            "context_tokens_text": "150.0K/1M",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": "Active conversation",
+            "last_activity_at": "2026-11-30T15:07:47Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 354060,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "stale",
+          "activity": "thinking",
+          "activity_since": "2026-11-30T15:07:42Z",
+          "active_model": "Gemini 3 Pro (High)",
+          "primary_quota": {
+            "label": "GEM",
+            "used_percent": 0.0,
+            "resets_at": "2026-11-30T20:00:00Z",
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "CRD",
+            "used_percent": 28.0,
+            "resets_at": null,
+            "detail_text": "720 left"
+          },
+          "last_updated": "2026-11-30T15:07:47Z",
+          "source_mode": "local_rpc",
+          "error_message": "Server error '500 Internal Server Error' for url 'http://127.0.0.1:52011/exa.la\u2026",
+          "details": {
+            "cli_version": null,
+            "context_used_percent": 15.0,
+            "context_tokens_text": "150.0K/1M",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": "Active conversation",
+            "last_activity_at": "2026-11-30T15:07:47Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 354060,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "online",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": "gpt-oss-120b",
+          "primary_quota": {
+            "label": "GPT",
+            "used_percent": 75.0,
+            "resets_at": null,
+            "detail_text": null
+          },
+          "secondary_quota": null,
+          "last_updated": "2026-11-30T15:07:57Z",
+          "source_mode": "local_rpc",
+          "error_message": null,
+          "details": {
+            "cli_version": null,
+            "context_used_percent": 15.0,
+            "context_tokens_text": "150.0K/1M",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": "2026-11-30T15:07:57Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 354060,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        }
+      ],
+      "requests": [
+        [
+          "http://127.0.0.1:52011/exa.language_server_pb.LanguageServerService/GetUserStatus",
+          "csrf-1",
+          "csrf-1",
+          "{}"
+        ],
+        [
+          "http://127.0.0.1:52011/product.v1.ConversationService/ListConversations",
+          "csrf-1",
+          "csrf-1",
+          "{\"pageSize\":5,\"includeArchived\":false}"
+        ],
+        [
+          "http://127.0.0.1:52011/exa.language_server_pb.LanguageServerService/GetUserStatus",
+          "csrf-1",
+          "csrf-1",
+          "{}"
+        ],
+        [
+          "http://127.0.0.1:52011/product.v1.ConversationService/ListConversations",
+          "csrf-1",
+          "csrf-1",
+          "{\"pageSize\":5,\"includeArchived\":false}"
+        ],
+        [
+          "http://127.0.0.1:52011/exa.language_server_pb.LanguageServerService/GetUserStatus",
+          "csrf-1",
+          "csrf-1",
+          "{}"
+        ],
+        [
+          "http://localhost:52012/exa.language_server_pb.LanguageServerService/GetUserStatus",
+          "csrf-2",
+          "csrf-2",
+          "{}"
+        ],
+        [
+          "http://localhost:52012/product.v1.ConversationService/ListConversations",
+          "csrf-2",
+          "csrf-2",
+          "{\"pageSize\":5,\"includeArchived\":false}"
+        ]
+      ],
+      "endpoint_url": "http://localhost:52012"
+    },
+    "statusline_flow": {
+      "discovery": [],
+      "responses": [],
+      "steps": [
+        [
+          "ingest",
+          0,
+          {
+            "version": "1.4.2",
+            "model": {
+              "display_name": "",
+              "id": "gemini-3-flash-low"
+            },
+            "workspace": {
+              "current_dir": "",
+              "project_dir": "D:/repos/agy-app"
+            },
+            "transcript_path": "<ROOT>/home/.gemini/antigravity-cli/brain/conv-a/.system_generated/logs/transcript.jsonl",
+            "cost": {
+              "total_usd": "0.456"
+            },
+            "context_window": {
+              "used_percentage": 33.3,
+              "total_input_tokens": 90000,
+              "total_output_tokens": 1234,
+              "context_window_size": 1000000,
+              "current_usage": {
+                "input_tokens": 300000,
+                "cache_read_input_tokens": 33000
+              }
+            },
+            "quota": {
+              "gemini_5h": {
+                "remaining_fraction": 0.7,
+                "reset_in_seconds": 3600
+              },
+              "claude_5h": {
+                "remaining_fraction": 0.2,
+                "reset_time": "2026-11-30T19:00:00Z"
+              },
+              "weekly_all": {
+                "remaining_fraction": 0.9,
+                "reset_in_seconds": 400000
+              },
+              "gpt_window": {
+                "remaining_fraction": 0.1,
+                "reset_in_seconds": 90000.5
+              },
+              "credits": {
+                "remaining_amount": 812.9
+              },
+              "old": {
+                "remaining_fraction": 0.0,
+                "disabled": true
+              }
+            }
+          }
+        ],
+        [
+          "ingest",
+          2,
+          {
+            "event": "THINKING_START",
+            "current_action": "Planning   the\nchange"
+          }
+        ],
+        [
+          "ingest",
+          4,
+          {
+            "event": "thinking_heartbeat",
+            "current_action": "  "
+          }
+        ],
+        [
+          "poll",
+          10
+        ],
+        [
+          "ingest",
+          20,
+          {
+            "event": "thinking_stop"
+          }
+        ],
+        [
+          "poll",
+          400
+        ]
+      ],
+      "expected": [
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "online",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": "Gemini 3 Flash (Low)",
+          "primary_quota": {
+            "label": "GEM",
+            "used_percent": 30.0,
+            "resets_at": "2026-11-30T16:07:42Z",
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "7d",
+            "used_percent": 90.0,
+            "resets_at": "2026-12-01T16:07:42Z",
+            "detail_text": null
+          },
+          "last_updated": "2026-11-30T15:07:42Z",
+          "source_mode": "statusline",
+          "error_message": null,
+          "details": {
+            "cli_version": "1.4.2",
+            "context_used_percent": 33.3,
+            "context_tokens_text": "333.0K/1M",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": "2026-11-30T15:07:42Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 41700,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": 0.46,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "online",
+          "activity": "thinking",
+          "activity_since": "2026-11-30T15:07:44Z",
+          "active_model": "Claude Sonnet 4 5",
+          "primary_quota": {
+            "label": "GEM",
+            "used_percent": 30.0,
+            "resets_at": "2026-11-30T16:07:42Z",
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "7d",
+            "used_percent": 90.0,
+            "resets_at": "2026-12-01T16:07:42Z",
+            "detail_text": null
+          },
+          "last_updated": "2026-11-30T15:07:44Z",
+          "source_mode": "statusline",
+          "error_message": null,
+          "details": {
+            "cli_version": "1.4.2",
+            "context_used_percent": 20.0,
+            "context_tokens_text": "40.0K/200K",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": "Planning the change",
+            "last_activity_at": "2026-11-30T15:07:44Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 41700,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": 0.46,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "online",
+          "activity": "thinking",
+          "activity_since": "2026-11-30T15:07:44Z",
+          "active_model": "Claude Sonnet 4 5",
+          "primary_quota": {
+            "label": "GEM",
+            "used_percent": 30.0,
+            "resets_at": "2026-11-30T16:07:42Z",
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "7d",
+            "used_percent": 90.0,
+            "resets_at": "2026-12-01T16:07:42Z",
+            "detail_text": null
+          },
+          "last_updated": "2026-11-30T15:07:46Z",
+          "source_mode": "statusline",
+          "error_message": null,
+          "details": {
+            "cli_version": "1.4.2",
+            "context_used_percent": 20.0,
+            "context_tokens_text": "40.0K/200K",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": "Planning the change",
+            "last_activity_at": "2026-11-30T15:07:46Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 41700,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": 0.46,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "online",
+          "activity": "thinking",
+          "activity_since": "2026-11-30T15:07:44Z",
+          "active_model": "Claude Sonnet 4 5",
+          "primary_quota": {
+            "label": "GEM",
+            "used_percent": 30.0,
+            "resets_at": "2026-11-30T16:07:42Z",
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "7d",
+            "used_percent": 90.0,
+            "resets_at": "2026-12-01T16:07:42Z",
+            "detail_text": null
+          },
+          "last_updated": "2026-11-30T15:07:46Z",
+          "source_mode": "statusline",
+          "error_message": null,
+          "details": {
+            "cli_version": "1.4.2",
+            "context_used_percent": 20.0,
+            "context_tokens_text": "40.0K/200K",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": "Planning the change",
+            "last_activity_at": "2026-11-30T15:07:46Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 41700,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": 0.46,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "online",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": "Claude Sonnet 4 5",
+          "primary_quota": {
+            "label": "GEM",
+            "used_percent": 30.0,
+            "resets_at": "2026-11-30T16:07:42Z",
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "7d",
+            "used_percent": 90.0,
+            "resets_at": "2026-12-01T16:07:42Z",
+            "detail_text": null
+          },
+          "last_updated": "2026-11-30T15:08:02Z",
+          "source_mode": "statusline",
+          "error_message": null,
+          "details": {
+            "cli_version": "1.4.2",
+            "context_used_percent": 20.0,
+            "context_tokens_text": "40.0K/200K",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": "2026-11-30T15:08:02Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 41700,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": 0.46,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "stale",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": "Claude Sonnet 4 5",
+          "primary_quota": {
+            "label": "GEM",
+            "used_percent": 30.0,
+            "resets_at": "2026-11-30T16:07:42Z",
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "7d",
+            "used_percent": 90.0,
+            "resets_at": "2026-12-01T16:07:42Z",
+            "detail_text": null
+          },
+          "last_updated": "2026-11-30T15:08:02Z",
+          "source_mode": "statusline",
+          "error_message": "Antigravity LS not running",
+          "details": {
+            "cli_version": "1.4.2",
+            "context_used_percent": 20.0,
+            "context_tokens_text": "40.0K/200K",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": "2026-11-30T15:08:02Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 41700,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": 0.46,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        }
+      ],
+      "requests": [],
+      "endpoint_url": null
+    },
+    "hook_handoff": {
+      "discovery": [],
+      "responses": [
+        [
+          "GetUserStatus",
+          200,
+          {
+            "userStatus": {
+              "planStatus": {
+                "availablePromptCredits": 1500,
+                "planInfo": {
+                  "monthlyPromptCredits": 1000
+                }
+              }
+            }
+          }
+        ],
+        [
+          "ListConversations",
+          200,
+          {
+            "conversations": [
+              {
+                "state": {
+                  "runState": "RUN_STATE_IDLE"
+                }
+              },
+              "junk"
+            ]
+          }
+        ]
+      ],
+      "steps": [
+        [
+          "ingest",
+          0,
+          {
+            "ls_address": "localhost:52013",
+            "csrf_token": " csrf-3 ",
+            "active_model": "gpt-oss-120b-medium"
+          }
+        ],
+        [
+          "ingest",
+          1,
+          {
+            "ls_address": "http://evil.com:80",
+            "csrf_token": "stolen"
+          }
+        ],
+        [
+          "poll",
+          2
+        ]
+      ],
+      "expected": [
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "online",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": "GPT OSS 120b (Medium)",
+          "primary_quota": null,
+          "secondary_quota": null,
+          "last_updated": "2026-11-30T15:07:42Z",
+          "source_mode": "hook",
+          "error_message": null,
+          "details": {
+            "cli_version": null,
+            "context_used_percent": 15.0,
+            "context_tokens_text": "150.0K/1M",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": "2026-11-30T15:07:42Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 354060,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "online",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": "Gemini 3 Pro (High)",
+          "primary_quota": null,
+          "secondary_quota": null,
+          "last_updated": "2026-11-30T15:07:43Z",
+          "source_mode": "hook",
+          "error_message": null,
+          "details": {
+            "cli_version": null,
+            "context_used_percent": 15.0,
+            "context_tokens_text": "150.0K/1M",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": "2026-11-30T15:07:43Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 354060,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        },
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "online",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": "Gemini 3 Pro (High)",
+          "primary_quota": null,
+          "secondary_quota": {
+            "label": "CRD",
+            "used_percent": 0.0,
+            "resets_at": null,
+            "detail_text": "1500 left"
+          },
+          "last_updated": "2026-11-30T15:07:44Z",
+          "source_mode": "local_rpc",
+          "error_message": null,
+          "details": {
+            "cli_version": null,
+            "context_used_percent": 15.0,
+            "context_tokens_text": "150.0K/1M",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": "2026-11-30T15:07:43Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 354060,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        }
+      ],
+      "requests": [
+        [
+          "http://localhost:52013/exa.language_server_pb.LanguageServerService/GetUserStatus",
+          "csrf-3",
+          "csrf-3",
+          "{}"
+        ],
+        [
+          "http://localhost:52013/product.v1.ConversationService/ListConversations",
+          "csrf-3",
+          "csrf-3",
+          "{\"pageSize\":5,\"includeArchived\":false}"
+        ]
+      ],
+      "endpoint_url": "http://localhost:52013"
+    },
+    "cold_no_ls": {
+      "discovery": [],
+      "responses": [],
+      "steps": [
+        [
+          "poll",
+          0
+        ]
+      ],
+      "expected": [
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "offline",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": "Gemini 3 Pro (High)",
+          "primary_quota": null,
+          "secondary_quota": null,
+          "last_updated": null,
+          "source_mode": "local_rpc",
+          "error_message": "Antigravity LS not running",
+          "details": {
+            "cli_version": null,
+            "context_used_percent": 15.0,
+            "context_tokens_text": "150.0K/1M",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": null,
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 354060,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": null,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        }
+      ],
+      "requests": [],
+      "endpoint_url": null
+    },
+    "restore_then_rpc": {
+      "discovery": [
+        [
+          "127.0.0.1:52014",
+          "csrf-4"
+        ]
+      ],
+      "responses": [
+        [
+          "GetUserStatus",
+          200,
+          {
+            "userStatus": {
+              "cascadeModelConfigData": {
+                "clientModelConfigs": [
+                  {
+                    "label": "Gemini 3 Pro (High)",
+                    "modelOrAlias": {
+                      "model": "MODEL_GEMINI_3_PRO"
+                    },
+                    "quotaInfo": {
+                      "remainingFraction": 1.0,
+                      "resetTime": "2026-11-30T20:00:00Z"
+                    }
+                  },
+                  {
+                    "label": "Claude Sonnet 4.5",
+                    "modelOrAlias": {
+                      "model": "MODEL_CLAUDE_45"
+                    },
+                    "quotaInfo": {
+                      "remainingFraction": 0.4,
+                      "resetTime": "2026-11-30T18:00:00Z"
+                    }
+                  },
+                  "junk"
+                ]
+              },
+              "planStatus": {
+                "availablePromptCredits": 720,
+                "planInfo": {
+                  "monthlyPromptCredits": 1000
+                }
+              }
+            }
+          }
+        ],
+        [
+          "ListConversations",
+          200,
+          {
+            "conversations": [
+              {
+                "state": {
+                  "runState": "RUN_STATE_IDLE"
+                }
+              },
+              "junk"
+            ]
+          }
+        ]
+      ],
+      "steps": [
+        [
+          "restore",
+          "statusline_flow/1"
+        ],
+        [
+          "poll",
+          30
+        ]
+      ],
+      "expected": [
+        null,
+        {
+          "tool_id": "antigravity",
+          "display_name": "Antigravity",
+          "icon_key": "antigravity",
+          "connection": "online",
+          "activity": "idle",
+          "activity_since": null,
+          "active_model": "Gemini 3 Pro (High)",
+          "primary_quota": {
+            "label": "GEM",
+            "used_percent": 0.0,
+            "resets_at": "2026-11-30T20:00:00Z",
+            "detail_text": null
+          },
+          "secondary_quota": {
+            "label": "CRD",
+            "used_percent": 28.0,
+            "resets_at": null,
+            "detail_text": "720 left"
+          },
+          "last_updated": "2026-11-30T15:08:12Z",
+          "source_mode": "local_rpc",
+          "error_message": null,
+          "details": {
+            "cli_version": "1.4.2",
+            "context_used_percent": 15.0,
+            "context_tokens_text": "150.0K/1M",
+            "cwd_name": null,
+            "git_branch": null,
+            "git_modified": null,
+            "current_action": null,
+            "last_activity_at": "2026-11-30T15:07:44Z",
+            "plugins_count": 1,
+            "skills_count": 3,
+            "agents_count": 0,
+            "mcps_count": 1,
+            "hooks_count": 3,
+            "tokens_session": 354060,
+            "tokens_today": 394700,
+            "tokens_month": 395700,
+            "cost_session_usd": 0.46,
+            "cost_today_usd": null,
+            "cost_month_usd": null,
+            "activity_buckets": null,
+            "cost_last_hour_usd": null
+          }
+        }
+      ],
+      "requests": [
+        [
+          "http://127.0.0.1:52014/exa.language_server_pb.LanguageServerService/GetUserStatus",
+          "csrf-4",
+          "csrf-4",
+          "{}"
+        ],
+        [
+          "http://127.0.0.1:52014/product.v1.ConversationService/ListConversations",
+          "csrf-4",
+          "csrf-4",
+          "{\"pageSize\":5,\"includeArchived\":false}"
+        ]
+      ],
+      "endpoint_url": "http://127.0.0.1:52014"
+    }
+  }
+}

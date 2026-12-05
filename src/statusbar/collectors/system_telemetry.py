@@ -35,13 +35,20 @@ def _parse_percent(raw: str | None) -> float | None:
         return None
 
 
+# LibreHardwareMonitor names AMD/Intel CPUs by model ("AMD Ryzen 9 7950X"), so "cpu" is
+# not in the label; the icon URL, sensor id and model family give it away.
+_LHM_HINT_KEYS = ("ImageURL", "HardwareId", "SensorId", "Type")
+_CPU_HINTS = ("cpu", "ryzen", "threadripper", "epyc", "xeon", "athlon")
+
+
 def _walk_lhm_tree(
     node: dict[str, Any],
     found: dict[str, float | None],
     context: str = "",
 ) -> None:
     text = str(node.get("Text") or "")
-    new_ctx = f"{context} {text}".strip().lower()
+    hints = " ".join(str(node[k]) for k in _LHM_HINT_KEYS if isinstance(node.get(k), str))
+    new_ctx = f"{context} {text} {hints}".strip().lower()
     val = node.get("Value")
 
     if isinstance(val, str):
@@ -49,7 +56,8 @@ def _walk_lhm_tree(
             temp = _parse_celsius(val)
             if temp is not None:
                 is_cpu_pref = "package" in new_ctx or "tctl" in new_ctx
-                if "cpu" in new_ctx and (is_cpu_pref or found["cpu_temp_c"] is None):
+                is_cpu = any(h in new_ctx for h in _CPU_HINTS)
+                if is_cpu and (is_cpu_pref or found["cpu_temp_c"] is None):
                     found["cpu_temp_c"] = temp
                 elif ("gpu" in new_ctx or "nvidia" in new_ctx or "radeon" in new_ctx) and (
                     "core" in new_ctx or "hotspot" in new_ctx or found["gpu_temp_c"] is None

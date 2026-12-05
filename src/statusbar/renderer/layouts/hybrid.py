@@ -130,21 +130,15 @@ class HybridLayout:
             val_font = load_font(18, bold=True, mono=True)
             sub_font = load_font(12, bold=False, mono=True)
 
-            cpu_val = (
-                f"{telemetry.cpu_percent:.0f}%" if telemetry.cpu_percent is not None else "--"
-            )
+            cpu_val = f"{telemetry.cpu_percent:.0f}%" if telemetry.cpu_percent is not None else "--"
             cpu_tmp = (
                 f"{telemetry.cpu_temp_c:.0f}°C" if telemetry.cpu_temp_c is not None else "--°C"
             )
-            gpu_val = (
-                f"{telemetry.gpu_percent:.0f}%" if telemetry.gpu_percent is not None else "--"
-            )
+            gpu_val = f"{telemetry.gpu_percent:.0f}%" if telemetry.gpu_percent is not None else "--"
             gpu_tmp = (
                 f"{telemetry.gpu_temp_c:.0f}°C" if telemetry.gpu_temp_c is not None else "--°C"
             )
-            ram_val = (
-                f"{telemetry.ram_percent:.0f}%" if telemetry.ram_percent is not None else "--"
-            )
+            ram_val = f"{telemetry.ram_percent:.0f}%" if telemetry.ram_percent is not None else "--"
 
             cols = [
                 ("CPU", cpu_val, cpu_tmp),
