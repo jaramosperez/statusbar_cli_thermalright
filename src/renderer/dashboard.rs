@@ -5,11 +5,16 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Local, Timelike, Utc};
 use image::{Rgb, RgbImage};
 
-use crate::models::{DashboardProfile, SystemTelemetry, ThemeMode, ToolId, ToolStatus};
-use crate::renderer::pixels::{
-    bar_colors, draw_hline, draw_pixel_bar, fill_rect, Color, FontEngine, TerminalPalette,
-    DARK_CLI, WHITE_CLI,
+use crate::collectors::local_insights::{format_compact_tokens, format_countdown};
+use crate::models::{
+    ActivityState, ConnectionState, DashboardProfile, QuotaWindow, SystemTelemetry, ThemeMode,
+    ToolId, ToolStatus,
 };
+use crate::renderer::pixels::{
+    bar_colors, clip_with_ellipsis, draw_hline, draw_pixel_bar, fill_rect, to_single_line, Color,
+    FontEngine, TerminalPalette, DARK_CLI, WHITE_CLI,
+};
+use crate::renderer::terminal::{draw_activity_band, typed_prefix};
 
 const RIGHT: i32 = 468;
 const PC_ROW_TOP: i32 = 56;
@@ -180,13 +185,173 @@ fn draw_pc(img: &mut RgbImage, fonts: &FontEngine, t: &SystemTelemetry, pal: &Te
     }
 }
 
+fn clipped(fonts: &FontEngine, text: &str, size: f32, max_width: i32) -> String {
+    clip_with_ellipsis(&to_single_line(text), max_width as f32, |t| {
+        fonts.measure_text_f(t, size, true)
+    })
+}
+
+/// One quota window: label, small bar, `NN% reset`.
+#[allow(clippy::too_many_arguments)]
+fn draw_quota(
+    img: &mut RgbImage,
+    fonts: &FontEngine,
+    label_x: i32,
+    y: i32,
+    label: &str,
+    label_color: Color,
+    quota: Option<&QuotaWindow>,
+    show_reset: bool,
+    now: DateTime<Utc>,
+    pal: &TerminalPalette,
+) -> String {
+    fonts.draw_text(img, label_x, y - 2, label, 12.0, true, label_color);
+    let percent = quota.and_then(|q| q.used_percent);
+    let bar_x = if label_x == 12 { 34 } else { 280 };
+    draw_pixel_bar(img, bar_x, y, 110, 9, percent, false, 0, pal);
+    let mut text = percent.map_or_else(|| "--".to_string(), |p| format!("{p:.0}%"));
+    if let Some(resets) = quota.and_then(|q| q.resets_at).filter(|_| show_reset) {
+        text = format!("{text} {}", format_countdown(resets, now));
+    }
+    text
+}
+
+/// One AI application: name/model/state, context bar, quota windows (~62 px).
+#[allow(clippy::too_many_arguments)]
+fn draw_ai_block(
+    img: &mut RgbImage,
+    fonts: &FontEngine,
+    y: i32,
+    status: &ToolStatus,
+    profile: &DashboardProfile,
+    anim_tick: u64,
+    now: DateTime<Utc>,
+    pal: &TerminalPalette,
+) {
+    let details = &status.details;
+    let thinking = status.activity == ActivityState::Thinking;
+    let accent = pal.badge_bg(status.tool_id);
+    let name_color = if status.connection == ConnectionState::Online {
+        accent
+    } else {
+        pal.muted
+    };
+    let name = status.tool_id.display_name();
+    fonts.draw_text(img, 12, y, name, 17.0, true, name_color);
+    let model_x = 12 + fonts.measure_text(name, 17.0, true) + 8;
+    let model = status
+        .active_model
+        .as_deref()
+        .unwrap_or_else(|| status.connection.as_str());
+    let model = clipped(fonts, model, 13.0, 150);
+    fonts.draw_text(img, model_x, y + 3, &model, 13.0, true, pal.muted);
+
+    let (state, state_color) = if thinking {
+        let action = details.current_action.as_deref().unwrap_or("pensando");
+        let typed = typed_prefix(action, details.last_activity_at, now);
+        (clipped(fonts, &typed, 13.0, 150), accent)
+    } else {
+        ("inactivo".to_string(), pal.muted)
+    };
+    draw_right(img, fonts, y + 3, &state, 13.0, state_color);
+
+    let context = details.context_used_percent;
+    draw_bracket_bar(
+        img,
+        fonts,
+        12,
+        y + 20,
+        330,
+        14,
+        context,
+        thinking,
+        anim_tick,
+        pal,
+    );
+    let tokens = details
+        .context_tokens_text
+        .as_deref()
+        .and_then(|t| t.split('/').next())
+        .unwrap_or("");
+    let value = context.map_or_else(
+        || "--".to_string(),
+        |p| format!("{p:.0}% {tokens}").trim_end().to_string(),
+    );
+    let value_color = if context.is_some() {
+        bar_colors(context, pal).0
+    } else {
+        pal.muted
+    };
+    draw_right(img, fonts, y + 19, &value, 15.0, value_color);
+
+    let show_reset = profile.show_reset_timers;
+    let hourly = draw_quota(
+        img,
+        fonts,
+        12,
+        y + 40,
+        "5H",
+        pal.bar_amber,
+        status.primary_quota.as_ref(),
+        show_reset,
+        now,
+        pal,
+    );
+    fonts.draw_text(img, 150, y + 38, &hourly, 12.0, true, pal.muted);
+    let weekly = draw_quota(
+        img,
+        fonts,
+        250,
+        y + 40,
+        "SEM",
+        pal.cyan_label,
+        status.secondary_quota.as_ref(),
+        show_reset,
+        now,
+        pal,
+    );
+    draw_right(img, fonts, y + 38, &weekly, 12.0, pal.muted);
+}
+
+/// Claude Code totals for today, shown in the bottom area.
+fn draw_today(img: &mut RgbImage, fonts: &FontEngine, status: &ToolStatus, pal: &TerminalPalette) {
+    let d = &status.details;
+    draw_hline(img, 12, RIGHT, 376, pal.divider);
+    draw_section(img, fonts, 386, "HOY", pal.bar_green, pal);
+
+    let tokens = format!(
+        "{} · {}/d · {}/m",
+        format_compact_tokens(d.tokens_session),
+        format_compact_tokens(d.tokens_today),
+        format_compact_tokens(d.tokens_month)
+    );
+    fonts.draw_text(img, 12, 406, "TOK:", 16.0, true, pal.bar_green);
+    fonts.draw_text_clipped(img, 60, 406, &tokens, 16.0, true, pal.text, RIGHT - 60);
+
+    let money = |v: Option<f64>| v.map_or_else(|| "--".to_string(), |v| format!("${v:.2}"));
+    let cost = format!(
+        "{} · {}/d · {}/m",
+        money(d.cost_session_usd),
+        money(d.cost_today_usd),
+        money(d.cost_month_usd)
+    );
+    fonts.draw_text(img, 12, 424, "USD:", 16.0, true, pal.muted);
+    fonts.draw_text_clipped(img, 60, 424, &cost, 16.0, true, pal.gold_label, RIGHT - 60);
+
+    if d.activity_buckets.is_some() {
+        let thinking = status.activity == ActivityState::Thinking;
+        let accent = pal.badge_bg(status.tool_id);
+        draw_activity_band(img, fonts, d, pal, thinking, accent, 438);
+    }
+}
+
 /// Render the dashboard at a fixed instant (deterministic for tests).
 pub fn render_dashboard_at(
     fonts: &FontEngine,
-    _tools: &BTreeMap<ToolId, ToolStatus>,
+    tools: &BTreeMap<ToolId, ToolStatus>,
     telemetry: &SystemTelemetry,
     profile: &DashboardProfile,
-    _anim_tick: u64,
+    anim_tick: u64,
     now: DateTime<Utc>,
 ) -> RgbImage {
     let pal = match profile.theme {
@@ -196,5 +361,12 @@ pub fn render_dashboard_at(
     let mut img = RgbImage::from_pixel(480, 480, Rgb(pal.bg));
     draw_header(&mut img, fonts, now, pal);
     draw_pc(&mut img, fonts, telemetry, pal);
+    if profile.enabled_tools.contains(&ToolId::ClaudeCode) {
+        draw_section(&mut img, fonts, 175, "IA · CONTEXTO", pal.blue_label, pal);
+        let fallback = ToolStatus::default_for(ToolId::ClaudeCode);
+        let claude = tools.get(&ToolId::ClaudeCode).unwrap_or(&fallback);
+        draw_ai_block(&mut img, fonts, 196, claude, profile, anim_tick, now, pal);
+        draw_today(&mut img, fonts, claude, pal);
+    }
     img
 }

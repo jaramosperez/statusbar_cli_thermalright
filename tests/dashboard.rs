@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use chrono::{TimeZone, Utc};
 use image::RgbImage;
 use statusbar::models::{
-    DashboardProfile, LayoutMode, SystemTelemetry, ThemeMode, ToolId, ToolStatus,
+    ActivityState, ConnectionState, DashboardProfile, LayoutMode, SystemTelemetry, ThemeMode,
+    ToolId, ToolStatus,
 };
 use statusbar::renderer::dashboard::{format_gib_pair, format_rate};
 use statusbar::renderer::pixels::{DARK_CLI, WHITE_CLI};
@@ -66,4 +67,61 @@ fn white_theme_uses_the_white_palette() {
     };
     let img = render_with(&BTreeMap::new(), &SystemTelemetry::default(), &white, 0);
     assert_eq!(img.get_pixel(0, 0).0, WHITE_CLI.bg);
+}
+
+fn claude(edit: impl FnOnce(&mut ToolStatus)) -> BTreeMap<ToolId, ToolStatus> {
+    let mut st = ToolStatus::default_for(ToolId::ClaudeCode);
+    st.connection = ConnectionState::Online;
+    st.activity = ActivityState::Thinking;
+    st.details.context_used_percent = Some(51.0);
+    edit(&mut st);
+    BTreeMap::from([(ToolId::ClaudeCode, st)])
+}
+
+fn render_tools(tools: &BTreeMap<ToolId, ToolStatus>, tick: u64) -> RgbImage {
+    render_with(tools, &SystemTelemetry::default(), &profile(), tick)
+}
+
+#[test]
+fn claude_context_bar_and_thinking_animation() {
+    let tools = claude(|_| {});
+    let a = render_tools(&tools, 0);
+    assert_eq!(a.get_pixel(60, 220).0, DARK_CLI.bar_green); // past the tick-0 sweep
+    assert_ne!(a.as_raw(), render_tools(&tools, 3).as_raw());
+}
+
+#[test]
+fn long_texts_stay_inside_the_margin() {
+    let long = "x".repeat(200);
+    let tools = claude(|st| {
+        st.active_model = Some(long.clone());
+        st.details.current_action = Some(long.clone());
+    });
+    let img = render_tools(&tools, 0);
+    for y in 175..376 {
+        for x in 470..480 {
+            assert_eq!(img.get_pixel(x, y).0, DARK_CLI.bg, "({x},{y})");
+        }
+    }
+}
+
+#[test]
+fn renders_without_claude() {
+    let unconfigured = BTreeMap::from([(
+        ToolId::ClaudeCode,
+        ToolStatus::default_for(ToolId::ClaudeCode),
+    )]);
+    assert_eq!(render_tools(&unconfigured, 0).dimensions(), (480, 480));
+    assert_eq!(render_tools(&BTreeMap::new(), 0).dimensions(), (480, 480));
+
+    let disabled = DashboardProfile {
+        enabled_tools: vec![ToolId::Cursor],
+        ..profile()
+    };
+    let img = render_with(&claude(|_| {}), &SystemTelemetry::default(), &disabled, 0);
+    for y in 175..376 {
+        for x in 0..480 {
+            assert_eq!(img.get_pixel(x, y).0, DARK_CLI.bg, "({x},{y})");
+        }
+    }
 }
