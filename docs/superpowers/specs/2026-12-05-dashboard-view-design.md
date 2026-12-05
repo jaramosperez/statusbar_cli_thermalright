@@ -85,6 +85,15 @@ Cada aplicación de IA lleva:
 - El aviso de llenado queda en el número, no en el color.
 - Solo en la vista dashboard; la vista terminal no cambia.
 
+### Contraste para luz de día (decidido el 2026-12-05)
+
+- De día los grises y la parte vacía de las barras no se distinguían. El tema oscuro del
+  dashboard usa grises claros: texto 255, secundario 235, apagado 215, divisores 140,
+  barra sin dato 150.
+- En fondo oscuro el degradado parte del 65 % del color propio (antes 30 %); el tema claro
+  sigue en 30 %.
+- Se aplica siempre, de día y de noche. La vista terminal y Python conservan su paleta.
+
 ### Qué aplicaciones aparecen
 
 - Candidatas: Claude Code, OpenCode, Codex, Grok, Cursor, Antigravity.
