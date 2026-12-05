@@ -1,0 +1,728 @@
+"""Fast, TTL-cached pure-local scanners for git, ecosystem counts, and JSONL usage."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from statusbar.models import ToolId
+
+_GIT_CACHE: dict[str, tuple[float, tuple[str | None, str | None, int | None]]] = {}
+_ECO_CACHE: dict[tuple[ToolId, str], tuple[float, dict[str, int]]] = {}
+_JSONL_FILE_CACHE: dict[str, tuple[int, int, dict[str, tuple[int, float]]]] = {}
+_JSONL_SUMMARY_CACHE: dict[str, tuple[float, dict[str, int | float]]] = {}
+_AG_TRANSCRIPT_FILE_CACHE: dict[str, tuple[int, int, dict[str, Any]]] = {}
+_AG_SUMMARY_CACHE: dict[str, tuple[float, dict[str, int]]] = {}
+_CLAUDE_LATEST_CACHE: dict[str, tuple[float, int, int, dict[str, Any]]] = {}
+_AG_CWD_CACHE: dict[str, tuple[float, Path | None]] = {}
+_VERSION_CACHE: dict[str, str | None] = {}
+
+
+def format_compact_tokens(count: int | None) -> str:
+    """Format integer token counts into compact CLI notation (e.g., 6.5K, 1.2M, 1.1B)."""
+    if count is None:
+        return "--"
+    val = max(0, int(count))
+    if val >= 1_000_000_000:
+        return f"{val / 1_000_000_000:.1f}B"
+    if val >= 1_000_000:
+        return f"{val / 1_000_000:.1f}M"
+    if val >= 1_000:
+        return f"{val / 1_000:.1f}K"
+    return str(val)
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+        return obj if isinstance(obj, dict) else {}
+    except Exception:
+        return {}
+
+
+def _count_dir_entries(path: Path) -> int:
+    if not path.is_dir():
+        return 0
+    try:
+        return sum(1 for item in path.iterdir() if not item.name.startswith("."))
+    except Exception:
+        return 0
+
+
+def inspect_git_workspace(
+    cwd: Path | None,
+    *,
+    ttl_sec: float = 5.0,
+) -> tuple[str | None, str | None, int | None]:
+    """Return (cwd_name, git_branch, git_modified_count) with 5s TTL caching."""
+    if cwd is None or not cwd.exists():
+        return None, None, None
+    key = str(cwd.resolve())
+    now = time.monotonic()
+    cached = _GIT_CACHE.get(key)
+    if cached is not None and (now - cached[0]) < ttl_sec:
+        return cached[1]
+
+    cwd_name = cwd.name or str(cwd)
+    branch: str | None = None
+    modified: int | None = None
+    try:
+        br = subprocess.run(
+            ["git", "-C", key, "symbolic-ref", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=0.6,
+            check=False,
+        )
+        if br.returncode != 0 or not br.stdout.strip():
+            br = subprocess.run(
+                ["git", "-C", key, "rev-parse", "--abbrev-ref", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=0.6,
+                check=False,
+            )
+        if br.returncode == 0 and br.stdout.strip():
+            branch = br.stdout.strip()
+            st = subprocess.run(
+                ["git", "-C", key, "status", "--porcelain"],
+                capture_output=True,
+                text=True,
+                timeout=0.6,
+                check=False,
+            )
+            if st.returncode == 0:
+                modified = sum(1 for line in st.stdout.splitlines() if line.strip())
+    except Exception:
+        pass
+
+    result = (cwd_name, branch, modified)
+    _GIT_CACHE[key] = (now, result)
+    return result
+
+
+def inspect_ecosystem_counts(
+    tool_id: ToolId,
+    home: Path | None = None,
+    *,
+    ttl_sec: float = 60.0,
+) -> dict[str, int]:
+    """Count local plugins, skills, agents, hooks, and MCP servers with 60s TTL cache."""
+    base = home or Path.home()
+    cache_key = (tool_id, str(base))
+    now = time.monotonic()
+    cached = _ECO_CACHE.get(cache_key)
+    if cached is not None and (now - cached[0]) < ttl_sec:
+        return cached[1]
+
+    counts: dict[str, int] = {}
+    if tool_id == ToolId.claude_code:
+        claude_dir = base / ".claude"
+        settings = _read_json(claude_dir / "settings.json")
+        claude_json = _read_json(base / ".claude.json")
+
+        enabled_plugins = settings.get("enabledPlugins")
+        plugins = _count_dir_entries(claude_dir / "plugins")
+        if isinstance(enabled_plugins, dict):
+            plugins = max(plugins, sum(1 for v in enabled_plugins.values() if v))
+
+        skills = _count_dir_entries(claude_dir / "skills") + _count_dir_entries(
+            base / ".agents" / "skills"
+        )
+        agents = _count_dir_entries(claude_dir / "agents")
+
+        hooks_cfg = settings.get("hooks")
+        hooks_total = 0
+        if isinstance(hooks_cfg, dict):
+            for entries in hooks_cfg.values():
+                if isinstance(entries, list):
+                    for entry in entries:
+                        if isinstance(entry, dict) and isinstance(entry.get("hooks"), list):
+                            hooks_total += len(entry["hooks"])
+                        else:
+                            hooks_total += 1
+
+        mcps = 0
+        for obj in (settings, claude_json):
+            srv = obj.get("mcpServers")
+            if isinstance(srv, dict):
+                mcps += len(srv)
+
+        counts = {
+            "plugins_count": plugins,
+            "skills_count": skills,
+            "agents_count": agents,
+            "hooks_count": hooks_total,
+            "mcps_count": mcps,
+        }
+    elif tool_id == ToolId.cursor:
+        cursor_dir = base / ".cursor"
+        hooks_json = _read_json(cursor_dir / "hooks.json")
+        mcp_json = _read_json(cursor_dir / "mcp.json")
+        hooks_cfg = hooks_json.get("hooks")
+        hooks_total = 0
+        if isinstance(hooks_cfg, dict):
+            for entries in hooks_cfg.values():
+                if isinstance(entries, list):
+                    hooks_total += len(entries)
+        mcp_servers = mcp_json.get("mcpServers")
+        mcps = len(mcp_servers) if isinstance(mcp_servers, dict) else 0
+        skills = _count_dir_entries(cursor_dir / "rules") + _count_dir_entries(
+            base / ".agents" / "skills"
+        )
+        counts = {
+            "plugins_count": _count_dir_entries(cursor_dir / "extensions"),
+            "skills_count": skills,
+            "agents_count": 0,
+            "hooks_count": hooks_total,
+            "mcps_count": mcps,
+        }
+    elif tool_id == ToolId.antigravity:
+        ag_dir = base / ".gemini"
+        plugins = _count_dir_entries(ag_dir / "config" / "plugins")
+        skills = _count_dir_entries(base / ".agents" / "skills") + _count_dir_entries(
+            ag_dir / "antigravity-cli" / "builtin" / "skills"
+        )
+        mcps = _count_dir_entries(ag_dir / "antigravity-cli" / "mcp")
+        hooks_json = _read_json(ag_dir / "config" / "hooks.json")
+        hooks_total = 0
+        if isinstance(hooks_json.get("hooks"), dict):
+            for entries in hooks_json["hooks"].values():
+                if isinstance(entries, list):
+                    hooks_total += len(entries)
+        else:
+            for plugin_val in hooks_json.values():
+                if not isinstance(plugin_val, dict):
+                    continue
+                if plugin_val.get("enabled") is False:
+                    continue
+                for k, v in plugin_val.items():
+                    if k != "enabled" and isinstance(v, list):
+                        hooks_total += len(v)
+        counts = {
+            "plugins_count": plugins,
+            "skills_count": skills,
+            "agents_count": 0,
+            "hooks_count": hooks_total,
+            "mcps_count": mcps,
+        }
+
+    _ECO_CACHE[cache_key] = (now, counts)
+    return counts
+
+
+def _extract_tokens_and_cost(record: dict[str, Any]) -> tuple[int, float]:
+    usage = record.get("usage")
+    if not isinstance(usage, dict):
+        msg = record.get("message")
+        usage = msg.get("usage") if isinstance(msg, dict) else None
+    if not isinstance(usage, dict):
+        return 0, 0.0
+
+    tokens = 0
+    for key in (
+        "input_tokens",
+        "output_tokens",
+        "cache_creation_input_tokens",
+        "cache_read_input_tokens",
+    ):
+        val = usage.get(key)
+        if isinstance(val, (int, float)):
+            tokens += int(val)
+
+    cost = 0.0
+    raw_cost = record.get("costUSD")
+    if isinstance(raw_cost, (int, float)):
+        cost = float(raw_cost)
+    return tokens, cost
+
+
+def _parse_jsonl_file_daily(path: Path) -> dict[str, tuple[int, float]]:
+    daily: dict[str, tuple[int, float]] = {}
+    try:
+        with path.open("r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                if '"usage"' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                tokens, cost = _extract_tokens_and_cost(rec)
+                if tokens <= 0 and cost <= 0.0:
+                    continue
+                ts = rec.get("timestamp")
+                day_key = str(ts)[:10] if isinstance(ts, str) and len(ts) >= 10 else "unknown"
+                prev_tok, prev_cost = daily.get(day_key, (0, 0.0))
+                daily[day_key] = (prev_tok + tokens, prev_cost + cost)
+    except Exception:
+        return {}
+    return daily
+
+
+def inspect_claude_jsonl_usage(
+    claude_dir: Path | None = None,
+    *,
+    now: datetime | None = None,
+    ttl_sec: float = 60.0,
+) -> dict[str, int | float]:
+    """Aggregate local today/month Claude Code token and cost totals from JSONL logs."""
+    root = claude_dir or (Path.home() / ".claude")
+    projects_dir = root / "projects"
+    if not projects_dir.is_dir():
+        return {}
+
+    ref = now or datetime.now(UTC)
+    today_prefix = ref.strftime("%Y-%m-%d")
+    month_prefix = ref.strftime("%Y-%m")
+    cache_key = f"{projects_dir}|{today_prefix}"
+
+    mono_now = time.monotonic()
+    cached = _JSONL_SUMMARY_CACHE.get(cache_key)
+    if cached is not None and (mono_now - cached[0]) < ttl_sec:
+        return cached[1]
+
+    month_start_ts = ref.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+    tokens_today = 0
+    tokens_month = 0
+    cost_today = 0.0
+    cost_month = 0.0
+
+    try:
+        for jsonl in projects_dir.rglob("*.jsonl"):
+            try:
+                st = jsonl.stat()
+            except OSError:
+                continue
+            if st.st_mtime < month_start_ts:
+                continue
+
+            fkey = str(jsonl)
+            fcached = _JSONL_FILE_CACHE.get(fkey)
+            if fcached is not None and fcached[0] == st.st_mtime_ns and fcached[1] == st.st_size:
+                daily = fcached[2]
+            else:
+                daily = _parse_jsonl_file_daily(jsonl)
+                _JSONL_FILE_CACHE[fkey] = (st.st_mtime_ns, st.st_size, daily)
+
+            for day_key, (tok, cost) in daily.items():
+                if day_key == today_prefix:
+                    tokens_today += tok
+                    cost_today += cost
+                if day_key.startswith(month_prefix):
+                    tokens_month += tok
+                    cost_month += cost
+    except Exception:
+        pass
+
+    summary: dict[str, int | float] = {
+        "tokens_today": tokens_today,
+        "tokens_month": tokens_month,
+        "cost_today_usd": round(cost_today, 2),
+        "cost_month_usd": round(cost_month, 2),
+    }
+    _JSONL_SUMMARY_CACHE[cache_key] = (mono_now, summary)
+    return summary
+
+
+def _infer_ag_context_limit(model_name: str | None) -> int:
+    """Infer context window limit (in tokens) from an AGY model identifier/label."""
+    low = (model_name or "").lower()
+    if any(k in low for k in ("claude", "opus", "sonnet", "haiku")):
+        return 200_000
+    if any(k in low for k in ("gpt", "o1", "o3")):
+        return 128_000
+    return 1_000_000
+
+
+def _humanize_ag_model(model_slug: str | None) -> str | None:
+    """Convert AGY transcript model slug like 'gemini-4-neon-high' to display label."""
+    if not isinstance(model_slug, str) or not model_slug.strip():
+        return None
+    raw = model_slug.strip()
+    if " " in raw:
+        return raw
+    parts = [p for p in raw.split("-") if p]
+    if not parts:
+        return raw
+    tier: str | None = None
+    if len(parts) > 1 and parts[-1].lower() in {"low", "medium", "high", "xhigh"}:
+        t = parts.pop().lower()
+        tier = "XHigh" if t == "xhigh" else t.capitalize()
+    words: list[str] = []
+    for part in parts:
+        low = part.lower()
+        if low in {"gpt", "oss"}:
+            words.append(part.upper())
+        elif any(ch.isdigit() for ch in part):
+            words.append(part)
+        else:
+            words.append(part.capitalize())
+    label = " ".join(words)
+    return f"{label} ({tier})" if tier else label
+
+
+def _parse_ag_transcript_file(path: Path) -> dict[str, Any]:
+    """Parse PLANNER_RESPONSE token usage from one Antigravity transcript.jsonl."""
+    session_tokens = 0
+    last_ctx_tokens = 0
+    last_model: str | None = None
+    daily: dict[str, int] = {}
+
+    try:
+        with path.open("r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                if '"PLANNER_RESPONSE"' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(rec, dict) or rec.get("type") != "PLANNER_RESPONSE":
+                    continue
+                in_tok = rec.get("input_tokens")
+                cache_tok = rec.get("cache_read_tokens")
+                out_tok = rec.get("output_tokens")
+                if in_tok is None and cache_tok is None and out_tok is None:
+                    continue
+                in_i = int(in_tok or 0)
+                cache_i = int(cache_tok or 0)
+                out_i = int(out_tok or 0)
+                turn_total = in_i + cache_i + out_i
+                session_tokens += turn_total
+                last_ctx_tokens = in_i + cache_i
+                model_val = rec.get("model")
+                if isinstance(model_val, str) and model_val.strip():
+                    last_model = model_val.strip()
+                ts = rec.get("created_at")
+                day_key = str(ts)[:10] if isinstance(ts, str) and len(ts) >= 10 else "unknown"
+                daily[day_key] = daily.get(day_key, 0) + turn_total
+    except Exception:
+        return {}
+
+    return {
+        "session_tokens": session_tokens,
+        "last_ctx_tokens": last_ctx_tokens,
+        "last_model": last_model,
+        "daily": daily,
+    }
+
+
+def _read_ag_transcript_cached(path: Path) -> dict[str, Any]:
+    try:
+        st = path.stat()
+    except OSError:
+        return {}
+    fkey = str(path)
+    cached = _AG_TRANSCRIPT_FILE_CACHE.get(fkey)
+    if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+        return cached[2]
+    parsed = _parse_ag_transcript_file(path)
+    _AG_TRANSCRIPT_FILE_CACHE[fkey] = (st.st_mtime_ns, st.st_size, parsed)
+    return parsed
+
+
+def inspect_antigravity_transcript_usage(
+    home: Path | None = None,
+    active_transcript: Path | None = None,
+    *,
+    now: datetime | None = None,
+    ttl_sec: float = 15.0,
+) -> dict[str, Any]:
+    """Read live context % and session/today/month tokens from AGY transcript.jsonl."""
+    base = home or Path.home()
+    brain_dir = base / ".gemini" / "antigravity-cli" / "brain"
+
+    transcript_files: list[tuple[float, Path]] = []
+    if brain_dir.is_dir():
+        try:
+            for conv_dir in brain_dir.iterdir():
+                if not conv_dir.is_dir():
+                    continue
+                candidate = conv_dir / ".system_generated" / "logs" / "transcript.jsonl"
+                try:
+                    st = candidate.stat()
+                except OSError:
+                    continue
+                transcript_files.append((st.st_mtime, candidate))
+        except OSError:
+            transcript_files = []
+
+    chosen_active: Path | None = None
+    try:
+        if active_transcript is not None and active_transcript.is_file():
+            chosen_active = active_transcript
+    except OSError:
+        chosen_active = None
+
+    if chosen_active is None and transcript_files:
+        transcript_files.sort(key=lambda item: item[0], reverse=True)
+        chosen_active = transcript_files[0][1]
+
+    result: dict[str, Any] = {}
+    if chosen_active is not None:
+        active_data = _read_ag_transcript_cached(chosen_active)
+        if active_data:
+            session_tok = int(active_data.get("session_tokens") or 0)
+            ctx_tok = int(active_data.get("last_ctx_tokens") or 0)
+            model_slug = active_data.get("last_model")
+            human_model = _humanize_ag_model(model_slug)
+            if session_tok > 0:
+                result["tokens_session"] = session_tok
+            if ctx_tok > 0:
+                ctx_limit = _infer_ag_context_limit(model_slug)
+                result["context_used_percent"] = round(
+                    min(100.0, (ctx_tok / float(ctx_limit)) * 100.0), 2
+                )
+                limit_txt = format_compact_tokens(ctx_limit).replace(".0", "")
+                result["context_tokens_text"] = f"{format_compact_tokens(ctx_tok)}/{limit_txt}"
+            if human_model:
+                result["active_model"] = human_model
+
+    if transcript_files:
+        ref = now or datetime.now(UTC)
+        today_prefix = ref.strftime("%Y-%m-%d")
+        month_prefix = ref.strftime("%Y-%m")
+        cache_key = f"{brain_dir}|{today_prefix}"
+        mono_now = time.monotonic()
+        cached_sum = _AG_SUMMARY_CACHE.get(cache_key)
+        if cached_sum is not None and (mono_now - cached_sum[0]) < ttl_sec:
+            result.update(cached_sum[1])
+        else:
+            month_start_ts = ref.replace(
+                day=1, hour=0, minute=0, second=0, microsecond=0
+            ).timestamp()
+            tokens_today = 0
+            tokens_month = 0
+            for mtime, path in transcript_files:
+                if mtime < month_start_ts:
+                    continue
+                parsed = _read_ag_transcript_cached(path)
+                daily = parsed.get("daily") or {}
+                for day_key, tok in daily.items():
+                    if day_key == today_prefix:
+                        tokens_today += int(tok)
+                    if str(day_key).startswith(month_prefix):
+                        tokens_month += int(tok)
+            summary = {
+                "tokens_today": tokens_today,
+                "tokens_month": tokens_month,
+            }
+            _AG_SUMMARY_CACHE[cache_key] = (mono_now, summary)
+            result.update(summary)
+
+    return result
+
+
+def _humanize_model_slug(model_slug: str | None) -> str | None:
+    """Turn slug like 'claude-opus-5-5' or 'claude-sonnet-4-20250514' into a display name."""
+    if not isinstance(model_slug, str) or not model_slug.strip():
+        return None
+    raw = model_slug.strip()
+    if " " in raw:
+        return raw
+    tokens = [t for t in raw.split("-") if t and not (len(t) == 8 and t.isdigit())]
+    if not tokens:
+        return raw
+    out: list[str] = []
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok.isdigit() and i + 1 < len(tokens) and tokens[i + 1].isdigit():
+            out.append(f"{tok}.{tokens[i + 1]}")
+            i += 2
+            continue
+        out.append(tok.upper() if tok.lower() in {"gpt", "oss"} else tok.capitalize())
+        i += 1
+    return " ".join(out)
+
+
+def inspect_claude_latest_session(
+    claude_dir: Path | None = None,
+    *,
+    ttl_sec: float = 10.0,
+) -> dict[str, Any]:
+    """Tail-scan latest Claude Code JSONL for passive model, cwd, branch, and context %."""
+    root = claude_dir or (Path.home() / ".claude")
+    projects_dir = root / "projects"
+    try:
+        if not projects_dir.is_dir():
+            return {}
+        latest_path: Path | None = None
+        latest_st: Any = None
+        for jsonl in projects_dir.rglob("*.jsonl"):
+            try:
+                st = jsonl.stat()
+            except OSError:
+                continue
+            if latest_st is None or st.st_mtime > latest_st.st_mtime:
+                latest_path = jsonl
+                latest_st = st
+    except OSError:
+        return {}
+
+    if latest_path is None or latest_st is None:
+        return {}
+
+    cache_key = str(latest_path)
+    mono_now = time.monotonic()
+    cached = _CLAUDE_LATEST_CACHE.get(cache_key)
+    if (
+        cached is not None
+        and cached[1] == latest_st.st_mtime_ns
+        and cached[2] == latest_st.st_size
+        and (mono_now - cached[0]) < ttl_sec
+    ):
+        return cached[3]
+
+    info: dict[str, Any] = {}
+    try:
+        offset = max(0, int(latest_st.st_size) - 65536)
+        with latest_path.open("rb") as handle:
+            if offset > 0:
+                handle.seek(offset)
+            chunk = handle.read().decode("utf-8", errors="ignore")
+        lines = chunk.splitlines()
+        if offset > 0 and lines:
+            lines = lines[1:]
+
+        for raw_line in reversed(lines):
+            if not raw_line.strip().startswith("{"):
+                continue
+            try:
+                rec = json.loads(raw_line)
+            except Exception:
+                continue
+            if not isinstance(rec, dict):
+                continue
+
+            if "cwd" not in info and isinstance(rec.get("cwd"), str) and rec["cwd"].strip():
+                info["cwd"] = rec["cwd"].strip()
+            if (
+                "git_branch" not in info
+                and isinstance(rec.get("gitBranch"), str)
+                and rec["gitBranch"].strip()
+            ):
+                info["git_branch"] = rec["gitBranch"].strip()
+            if (
+                "cli_version" not in info
+                and isinstance(rec.get("version"), str)
+                and rec["version"].strip()
+            ):
+                info["cli_version"] = rec["version"].strip()
+
+            msg = rec.get("message")
+            if isinstance(msg, dict):
+                if "active_model" not in info and isinstance(msg.get("model"), str):
+                    human = _humanize_model_slug(msg["model"])
+                    if human:
+                        info["active_model"] = human
+                usage = msg.get("usage")
+                if "context_used_percent" not in info and isinstance(usage, dict):
+                    in_tok = int(usage.get("input_tokens") or 0)
+                    cc_tok = int(usage.get("cache_creation_input_tokens") or 0)
+                    cr_tok = int(usage.get("cache_read_input_tokens") or 0)
+                    out_tok = int(usage.get("output_tokens") or 0)
+                    ctx_tok = in_tok + cc_tok + cr_tok
+                    if ctx_tok > 0:
+                        raw_m = str(msg.get("model") or info.get("active_model") or "").lower()
+                        win = 1_000_000 if "1m" in raw_m else 200_000
+                        info["context_used_percent"] = round(
+                            min(100.0, (ctx_tok / float(win)) * 100.0), 2
+                        )
+                        win_txt = format_compact_tokens(win).replace(".0", "")
+                        info["context_tokens_text"] = f"{format_compact_tokens(ctx_tok)}/{win_txt}"
+                        info["tokens_session"] = ctx_tok + out_tok
+
+            if (
+                "cwd" in info
+                and "active_model" in info
+                and "context_used_percent" in info
+            ):
+                break
+    except OSError:
+        return {}
+
+    _CLAUDE_LATEST_CACHE[cache_key] = (mono_now, latest_st.st_mtime_ns, latest_st.st_size, info)
+    return info
+
+
+def inspect_antigravity_last_cwd(
+    home: Path | None = None,
+    *,
+    ttl_sec: float = 15.0,
+) -> Path | None:
+    """Safely check the last line of AGY history.jsonl for a workspace directory."""
+    hist = (home or Path.home()) / ".gemini" / "antigravity-cli" / "history.jsonl"
+    cache_key = str(hist)
+    mono_now = time.monotonic()
+    cached = _AG_CWD_CACHE.get(cache_key)
+    if cached is not None and (mono_now - cached[0]) < ttl_sec:
+        return cached[1]
+
+    found: Path | None = None
+    try:
+        if hist.is_file():
+            size = hist.stat().st_size
+            with hist.open("rb") as handle:
+                if size > 8192:
+                    handle.seek(size - 8192)
+                tail = handle.read().decode("utf-8", errors="ignore").splitlines()
+            for raw_line in reversed(tail):
+                if not raw_line.strip().startswith("{"):
+                    continue
+                try:
+                    rec = json.loads(raw_line)
+                except Exception:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                for key in ("cwd", "workspace", "workspacePath", "projectPath", "rootDirectory"):
+                    val = rec.get(key)
+                    if isinstance(val, str) and val.strip():
+                        cand = Path(val.strip())
+                        try:
+                            if cand.is_dir():
+                                found = cand
+                                break
+                        except OSError:
+                            continue
+                if found is not None:
+                    break
+    except OSError:
+        found = None
+
+    _AG_CWD_CACHE[cache_key] = (mono_now, found)
+    return found
+
+
+def detect_cli_version(binary: str) -> str | None:
+    """Return cached CLI version string (e.g. '2.1.76') or None if unavailable."""
+    if binary in _VERSION_CACHE:
+        return _VERSION_CACHE[binary]
+    version: str | None = None
+    try:
+        proc = subprocess.run(
+            [binary, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=0.8,
+            check=False,
+        )
+        if proc.returncode == 0:
+            m = re.search(r"(\d+\.\d+\.\d+[^\s]*)", proc.stdout or proc.stderr)
+            if m:
+                version = m.group(1)
+    except Exception:
+        version = None
+    _VERSION_CACHE[binary] = version
+    return version

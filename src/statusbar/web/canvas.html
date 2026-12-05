@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Statusbar 480x480 Canvas</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 480px;
+      height: 480px;
+      overflow: hidden;
+      background: #0b1020;
+    }
+    img {
+      display: block;
+      width: 480px;
+      height: 480px;
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <img id="panel" src="/api/stream.mjpeg" width="480" height="480" alt="Statusbar 480x480" />
+  <script>
+    const img = document.getElementById("panel");
+    let timer = null;
+    img.addEventListener("error", () => {
+      if (timer) return;
+      timer = setInterval(() => {
+        img.src = "/api/frame.png?t=" + Date.now();
+      }, 500);
+    });
+    img.addEventListener("load", () => {
+      if (timer && img.src.includes("stream.mjpeg")) {
+        clearInterval(timer);
+        timer = null;
+      }
+    });
+  </script>
+</body>
+</html>
