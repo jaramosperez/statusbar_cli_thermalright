@@ -158,7 +158,7 @@ fn draw_pc(img: &mut RgbImage, fonts: &FontEngine, t: &SystemTelemetry, pal: &Te
     for (i, (label, percent, value)) in rows.into_iter().enumerate() {
         let y = PC_ROW_TOP + PC_ROW_STEP * i as i32;
         fonts.draw_text(img, 12, y - 1, label, 15.0, true, pal.text);
-        draw_bracket_bar(img, fonts, 58, y, 290, 14, percent, false, 0, pal);
+        draw_bracket_bar(img, fonts, 58, y, 280, 14, percent, false, 0, pal);
         let color = if percent.is_some() {
             bar_colors(percent, pal).0
         } else {

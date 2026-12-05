@@ -125,3 +125,20 @@ fn renders_without_claude() {
         }
     }
 }
+
+#[test]
+fn widest_pc_value_does_not_touch_the_bar() {
+    const G: u64 = 1 << 30;
+    let img = render(&SystemTelemetry {
+        ram_percent: Some(100.0),
+        ram_used_bytes: Some(68_303_958_016),
+        ram_total_bytes: Some(64 * G - 400_000_000),
+        ..Default::default()
+    });
+    // gap between the closing bracket and the value of the RAM row
+    for y in 100..114 {
+        for x in 339..343 {
+            assert_eq!(img.get_pixel(x, y).0, DARK_CLI.bg, "({x},{y})");
+        }
+    }
+}

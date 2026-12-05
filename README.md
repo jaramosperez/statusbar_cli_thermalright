@@ -50,6 +50,10 @@ El script hace lo siguiente:
 
 Para desinstalar, agregá `-Uninstall`; los hooks, el autostart y los binarios se quitan, y el perfil y los logs se conservan. Para compilarlo a mano: `cargo build --release`.
 
+### Vista dashboard (solo binario Rust)
+
+`--layout dashboard`, o el botón **Dashboard PC + IA** en Control Studio: CPU, GPU, RAM, VRAM, red, contexto de Claude Code y resumen del día. La versión Python dibuja la vista terminal en su lugar.
+
 ## Logs y diagnóstico
 
 - Al servir, Statusbar escribe un log rotativo (1 MB × 3) en `%LOCALAPPDATA%\statusbar\logs\statusbar.log`.
