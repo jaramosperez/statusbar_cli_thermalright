@@ -211,7 +211,7 @@ fn render_apps(tools: &BTreeMap<ToolId, ToolStatus>, apps: &[AiAppStatus], tick:
 }
 
 #[test]
-fn rows_are_the_three_most_recent_within_a_day() {
+fn rows_are_the_two_most_recent_within_a_day() {
     let tools = claude(|st| {
         st.activity = ActivityState::Idle;
         st.details.last_activity_at = Some(now() - Duration::minutes(30));
@@ -224,7 +224,7 @@ fn rows_are_the_three_most_recent_within_a_day() {
     ];
     let rows = select_ai_rows(&tools, &apps, &profile(), now());
     let names: Vec<_> = rows.iter().map(row_name).collect();
-    assert_eq!(names, ["OpenCode", "Grok", "Claude Code"]);
+    assert_eq!(names, ["OpenCode", "Grok"]);
 }
 
 #[test]
@@ -238,7 +238,7 @@ fn thinking_and_small_clock_skew_rank_as_now() {
     let rows = select_ai_rows(&none, &apps, &profile(), now());
     assert_eq!(
         rows.iter().map(row_name).collect::<Vec<_>>(),
-        ["Codex", "Grok", "OpenCode"]
+        ["Codex", "Grok"]
     );
 }
 
@@ -269,7 +269,7 @@ fn app_context_bar_is_drawn_from_tokens() {
 }
 
 #[test]
-fn three_rows_stay_inside_their_area() {
+fn two_rows_stay_above_the_github_block() {
     let mut apps = vec![
         app(AiAppId::OpenCode, 1),
         app(AiAppId::Codex, 2),
@@ -290,7 +290,7 @@ fn three_rows_stay_inside_their_area() {
             assert_eq!(img.get_pixel(x, y).0, DARK_CLI.bg, "({x},{y})");
         }
     }
-    for y in 366..376 {
+    for y in 312..376 {
         for x in 0..480 {
             assert_eq!(img.get_pixel(x, y).0, DARK_CLI.bg, "({x},{y})");
         }
@@ -412,4 +412,17 @@ fn dark_dashboard_is_high_contrast_for_daylight() {
     // The rendered dark dashboard uses it: the CPU bar bracket is the bright gray.
     let img = render(&SystemTelemetry::default());
     assert!(has_color(&img, 56..68, 50..76, d.muted));
+}
+
+#[test]
+fn header_and_llm_section_names() {
+    // The new titles are wider than the old ones: the header line starts after them.
+    let img = render(&SystemTelemetry::default());
+    let lit = |x0, x1, y0, y1| {
+        (x0..x1).any(|x| (y0..y1).any(|y| img.get_pixel(x, y).0 == DASHBOARD_DARK.coral))
+    };
+    assert!(
+        lit(150, 175, 8, 28),
+        "WORKSTATION reaches past where MI PANEL ended"
+    );
 }

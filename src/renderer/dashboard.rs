@@ -50,6 +50,10 @@ fn draw_right(img: &mut RgbImage, fonts: &FontEngine, y: i32, text: &str, size: 
     fonts.draw_text(img, RIGHT - width, y, text, size, true, color);
 }
 
+pub const TITLE: &str = "WORKSTATION";
+/// AI applications shown in the LLM section.
+pub const AI_ROWS: usize = 2;
+
 /// Dark theme of the dashboard: the terminal palette with bright grays, readable on the
 /// panel in daylight (the terminal view and Python keep `DARK_CLI`).
 pub const DASHBOARD_DARK: TerminalPalette = TerminalPalette {
@@ -176,8 +180,8 @@ fn draw_section(
 fn draw_header(img: &mut RgbImage, fonts: &FontEngine, now: DateTime<Utc>, pal: &TerminalPalette) {
     draw_hline(img, 12, 22, 17, pal.divider);
     fonts.draw_text(img, 26, 8, "|", 16.0, true, pal.muted);
-    fonts.draw_text(img, 40, 6, "MI PANEL", 21.0, true, pal.coral);
-    let title_end = 40 + fonts.measure_text("MI PANEL", 21.0, true);
+    fonts.draw_text(img, 40, 6, TITLE, 21.0, true, pal.coral);
+    let title_end = 40 + fonts.measure_text(TITLE, 21.0, true);
     fonts.draw_text(img, title_end + 8, 8, "|", 16.0, true, pal.muted);
 
     let clock = now.with_timezone(&Local).format("%H:%M").to_string();
@@ -364,7 +368,7 @@ pub fn select_ai_rows<'a>(
         })
         .collect();
     rows.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.rank().cmp(&b.1.rank())));
-    rows.into_iter().take(3).map(|(_, row)| row).collect()
+    rows.into_iter().take(AI_ROWS).map(|(_, row)| row).collect()
 }
 
 fn app_color(app: AiAppId, pal: &TerminalPalette) -> Color {
@@ -746,7 +750,7 @@ pub fn render_dashboard_at(
     draw_pc(&mut img, fonts, telemetry, pal);
     let rows = select_ai_rows(tools, apps, profile, now);
     if !rows.is_empty() {
-        draw_section(&mut img, fonts, 175, "IA · CONTEXTO", pal.blue_label, pal);
+        draw_section(&mut img, fonts, 175, "LLM · CTX", pal.blue_label, pal);
     }
     for (i, row) in rows.iter().enumerate() {
         let y = AI_ROW_TOP + AI_ROW_STEP * i as i32;
