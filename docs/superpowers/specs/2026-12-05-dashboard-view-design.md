@@ -94,10 +94,24 @@ Cada aplicación de IA lleva:
   sigue en 30 %.
 - Se aplica siempre, de día y de noche. La vista terminal y Python conservan su paleta.
 
+### Nombres, GitHub y logos (decidido el 2026-12-05)
+
+- Cabecera `WORKSTATION` (antes `MI PANEL`); sección `LLM · CTX` (antes `IA · CONTEXTO`).
+- La sección LLM muestra las **2** aplicaciones más recientes (antes 3).
+- En el espacio liberado, bloque `GITHUB`: calendario de contribuciones del último año
+  (53 semanas × 7 días, 5 niveles de verde) y a la derecha total del año, hoy y racha de
+  días seguidos. Fuente: `gh api graphql` con la sesión ya iniciada de `gh`, cada 30 min.
+  Sin `gh` o sin sesión, el bloque no aparece.
+- Reproductor: un ícono propio en pixel art del servicio junto al nombre de la app
+  (Spotify, Amazon Music, YouTube, Edge, Chrome, Firefox; nota musical para el resto).
+- Música en el navegador: Windows solo informa el navegador. El usuario instala Amazon
+  Music como app (PWA de Edge o app de escritorio) para que se identifique; no se lee el
+  título de las ventanas.
+
 ### Qué aplicaciones aparecen
 
 - Candidatas: Claude Code, OpenCode, Codex, Grok, Cursor, Antigravity.
-- Se muestran las 3 con actividad más reciente (la última arriba), solo si hubo actividad en
+- Se muestran las 2 con actividad más reciente (eran 3) (la última arriba), solo si hubo actividad en
   las últimas 24 h. Con menos de 3, el espacio sobrante queda vacío.
 - Si no se conoce el contexto, la barra se muestra apagada con `--`. En Cursor y Antigravity
   la barra muestra su cuota principal, rotulada como cuota.
