@@ -5,14 +5,17 @@ use std::sync::Arc;
 use std::time::{Duration as StdDuration, Instant};
 
 use chrono::{DateTime, Duration, Utc};
-use image::{imageops::FilterType, RgbImage};
+use image::{ImageReader, Limits, RgbImage};
 
 pub use crate::models::{NowPlaying, PlaybackState};
 
 pub const COVER_PX: u32 = 82;
 pub const PAUSE_HOLD_SEC: i64 = 60;
-/// Larger thumbnails are ignored.
+/// Larger thumbnails are ignored (browsers pass on artwork chosen by the web page).
 const MAX_COVER_BYTES: usize = 4 * 1024 * 1024;
+const MAX_COVER_SIDE: u32 = 4096;
+/// Thumbnail fetches per track while it is missing or still the previous track's.
+pub const COVER_ATTEMPTS: usize = 3;
 
 pub type MediaPoll = Box<dyn FnMut() -> Option<NowPlaying> + Send>;
 
@@ -63,7 +66,15 @@ pub fn decode_cover(bytes: &[u8]) -> Option<RgbImage> {
     if bytes.len() > MAX_COVER_BYTES {
         return None;
     }
-    let img = image::load_from_memory(bytes).ok()?.to_rgb8();
+    let mut reader = ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_COVER_SIDE);
+    limits.max_image_height = Some(MAX_COVER_SIDE);
+    limits.max_alloc = Some(64 << 20);
+    reader.limits(limits);
+    let img = reader.decode().ok()?.to_rgb8();
     let (w, h) = img.dimensions();
     let side = w.min(h);
     if side == 0 {
@@ -71,12 +82,7 @@ pub fn decode_cover(bytes: &[u8]) -> Option<RgbImage> {
     }
     let square =
         image::imageops::crop_imm(&img, (w - side) / 2, (h - side) / 2, side, side).to_image();
-    Some(image::imageops::resize(
-        &square,
-        COVER_PX,
-        COVER_PX,
-        FilterType::Triangle,
-    ))
+    Some(image::imageops::thumbnail(&square, COVER_PX, COVER_PX))
 }
 
 type TrackKey = (String, String);
@@ -109,11 +115,30 @@ fn now_playing(s: &MediaSession, state: PlaybackState, now: DateTime<Utc>) -> No
     }
 }
 
+/// Cover of the current track. Windows may still serve the previous track's thumbnail,
+/// or none, right after a change, so it is fetched again a few times until it differs.
+struct CoverState {
+    track: TrackKey,
+    cover: Option<Arc<RgbImage>>,
+    hash: Option<u64>,
+    attempts: usize,
+    settled: bool,
+}
+
+fn bytes_hash(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
+}
+
 pub struct MediaCollector {
     source: Box<dyn MediaSource>,
     /// Track last seen playing, and when.
     shown: Option<(TrackKey, DateTime<Utc>)>,
-    cover: Option<(TrackKey, Option<Arc<RgbImage>>)>,
+    cover: Option<CoverState>,
+    /// Thumbnail of the track before the current one.
+    previous_hash: Option<u64>,
     last_error: Option<String>,
 }
 
@@ -129,6 +154,7 @@ impl MediaCollector {
             source,
             shown: None,
             cover: None,
+            previous_hash: None,
             last_error: None,
         }
     }
@@ -164,33 +190,75 @@ impl MediaCollector {
             }
         };
         let track = key(session);
-        if self.cover.as_ref().map(|(k, _)| k) != Some(&track) {
-            let cover = self
-                .source
-                .cover(&track.0, &track.1)
-                .and_then(|b| decode_cover(&b))
-                .map(Arc::new);
-            self.cover = Some((track, cover));
+        if self.cover.as_ref().map(|c| &c.track) != Some(&track) {
+            if let Some(old) = self.cover.take() {
+                self.previous_hash = old.hash;
+            }
+            self.cover = Some(CoverState {
+                track: track.clone(),
+                cover: None,
+                hash: None,
+                attempts: 0,
+                settled: false,
+            });
+        }
+        let current = self.cover.as_mut().expect("cover state set above");
+        if !current.settled && current.attempts < COVER_ATTEMPTS {
+            current.attempts += 1;
+            if let Some(bytes) = self.source.cover(&track.0, &track.1) {
+                let hash = bytes_hash(&bytes);
+                if current.hash != Some(hash) {
+                    if let Some(img) = decode_cover(&bytes) {
+                        current.cover = Some(Arc::new(img));
+                        current.hash = Some(hash);
+                    }
+                }
+                current.settled = current.hash == Some(hash) && Some(hash) != self.previous_hash;
+            }
         }
         let mut np = now_playing(session, state, now);
-        np.cover = self.cover.as_ref().and_then(|(_, c)| c.clone());
+        np.cover = self.cover.as_ref().and_then(|c| c.cover.clone());
         Some(np)
     }
 }
 
 /// Windows media controls (WinRT). Every async call is bounded.
-#[derive(Default)]
 pub struct WinMediaSource {
     manager: Option<windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager>,
+    /// Sessions read in this poll, with their properties, for `cover`.
+    last: Vec<(MediaSession, WinProps)>,
+    /// Every WinRT wait of one poll ends by this instant.
+    poll_end: Instant,
+}
+
+impl Default for WinMediaSource {
+    fn default() -> Self {
+        Self {
+            manager: None,
+            last: Vec::new(),
+            poll_end: Instant::now(),
+        }
+    }
 }
 
 const ASYNC_TIMEOUT: StdDuration = StdDuration::from_millis(500);
+/// All WinRT waits of one poll (sessions plus cover) share this budget.
+const POLL_BUDGET: StdDuration = StdDuration::from_millis(1000);
+
+/// When one async call must end: its own timeout, cut by the poll's budget.
+fn call_deadline(poll_end: Instant, now: Instant) -> Option<Instant> {
+    (now < poll_end).then(|| (now + ASYNC_TIMEOUT).min(poll_end))
+}
 
 fn wait<T: windows::core::RuntimeType + 'static>(
     op: windows_future::IAsyncOperation<T>,
+    poll_end: Instant,
 ) -> Result<T, String> {
     use windows_future::AsyncStatus;
-    let deadline = Instant::now() + ASYNC_TIMEOUT;
+    let Some(deadline) = call_deadline(poll_end, Instant::now()) else {
+        let _ = op.Cancel();
+        return Err("media poll budget spent".into());
+    };
     loop {
         match op.Status().map_err(|e| e.to_string())? {
             AsyncStatus::Completed => return op.GetResults().map_err(|e| e.to_string()),
@@ -224,13 +292,14 @@ fn seconds(span: windows::Foundation::TimeSpan) -> f64 {
 }
 
 type WinSession = windows::Media::Control::GlobalSystemMediaTransportControlsSession;
+type WinProps = windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties;
 
 impl WinMediaSource {
     fn sessions_raw(&mut self) -> Result<Vec<WinSession>, String> {
         use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Manager;
         if self.manager.is_none() {
             let op = Manager::RequestAsync().map_err(|e| e.to_string())?;
-            self.manager = Some(wait(op)?);
+            self.manager = Some(wait(op, self.poll_end)?);
         }
         let manager = self.manager.as_ref().ok_or("no media manager")?;
         match manager.GetSessions() {
@@ -242,14 +311,14 @@ impl WinMediaSource {
         }
     }
 
-    fn read(s: &WinSession) -> Result<MediaSession, String> {
+    fn read(s: &WinSession, poll_end: Instant) -> Result<(MediaSession, WinProps), String> {
         use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status;
         let err = |e: windows::core::Error| e.to_string();
         let status = s
             .GetPlaybackInfo()
             .and_then(|p| p.PlaybackStatus())
             .map_err(err)?;
-        let props = wait(s.TryGetMediaPropertiesAsync().map_err(err)?)?;
+        let props = wait(s.TryGetMediaPropertiesAsync().map_err(err)?, poll_end)?;
         let timeline = s.GetTimelineProperties().ok();
         let span = |f: fn(
             &windows::Media::Control::GlobalSystemMediaTransportControlsSessionTimelineProperties,
@@ -257,7 +326,7 @@ impl WinMediaSource {
             timeline.as_ref().and_then(|t| f(t).ok()).map(seconds)
         };
         let start = span(|t| t.StartTime()).unwrap_or(0.0);
-        Ok(MediaSession {
+        let session = MediaSession {
             app_id: s.SourceAppUserModelId().map_err(err)?.to_string(),
             playing: status == Status::Playing,
             paused: status == Status::Paused,
@@ -269,26 +338,27 @@ impl WinMediaSource {
                 .as_ref()
                 .and_then(|t| t.LastUpdatedTime().ok())
                 .and_then(|d| from_filetime(d.UniversalTime)),
-        })
+        };
+        Ok((session, props))
     }
 
-    fn thumbnail(s: &WinSession) -> Result<Vec<u8>, String> {
+    fn thumbnail(props: &WinProps, poll_end: Instant) -> Result<Vec<u8>, String> {
         use windows::Storage::Streams::DataReader;
         let err = |e: windows::core::Error| e.to_string();
-        let props = wait(s.TryGetMediaPropertiesAsync().map_err(err)?)?;
         let stream = wait(
             props
                 .Thumbnail()
                 .map_err(err)?
                 .OpenReadAsync()
                 .map_err(err)?,
+            poll_end,
         )?;
         let size = stream.Size().map_err(err)?;
         if size == 0 || size > MAX_COVER_BYTES as u64 {
             return Err("thumbnail size out of range".into());
         }
         let reader = DataReader::CreateDataReader(&stream).map_err(err)?;
-        wait(reader.LoadAsync(size as u32).map_err(err)?)?;
+        wait(reader.LoadAsync(size as u32).map_err(err)?, poll_end)?;
         let mut buf = vec![0u8; size as usize];
         reader.ReadBytes(&mut buf).map_err(err)?;
         Ok(buf)
@@ -297,20 +367,23 @@ impl WinMediaSource {
 
 impl MediaSource for WinMediaSource {
     fn sessions(&mut self) -> Result<Vec<MediaSession>, String> {
+        self.poll_end = Instant::now() + POLL_BUDGET;
+        let poll_end = self.poll_end;
         // One app answering badly does not hide the others.
-        Ok(self
+        self.last = self
             .sessions_raw()?
             .iter()
-            .filter_map(|s| Self::read(s).ok())
-            .collect())
+            .filter_map(|s| Self::read(s, poll_end).ok())
+            .collect();
+        Ok(self.last.iter().map(|(m, _)| m.clone()).collect())
     }
 
     fn cover(&mut self, app_id: &str, title: &str) -> Option<Vec<u8>> {
-        self.sessions_raw()
-            .ok()?
+        let (_, props) = self
+            .last
             .iter()
-            .find(|s| Self::read(s).is_ok_and(|m| m.app_id == app_id && m.title == title))
-            .and_then(|s| Self::thumbnail(s).ok())
+            .find(|(m, _)| m.app_id == app_id && m.title == title)?;
+        Self::thumbnail(props, self.poll_end).ok()
     }
 }
 
@@ -429,6 +502,60 @@ mod tests {
         fake.set(vec![session("Spotify.exe", "Other", true)]);
         c.poll(t0());
         assert_eq!(*fake.cover_calls.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn late_thumbnail_after_a_track_change_is_picked_up() {
+        let (fake, mut c) = collector();
+        let red = png(10, 10, |_, _| [255, 0, 0]);
+        let blue = png(10, 10, |_, _| [0, 0, 255]);
+        *fake.cover.lock().unwrap() = Some(red.clone());
+        fake.set(vec![session("Spotify.exe", "A", true)]);
+        assert_eq!(
+            c.poll(t0()).unwrap().cover.unwrap().get_pixel(5, 5).0,
+            [255, 0, 0]
+        );
+        // B starts while Windows still serves A's thumbnail.
+        fake.set(vec![session("Spotify.exe", "B", true)]);
+        c.poll(t0());
+        *fake.cover.lock().unwrap() = Some(blue);
+        let np = c.poll(t0()).unwrap();
+        assert_eq!(np.cover.unwrap().get_pixel(5, 5).0, [0, 0, 255]);
+        let calls = *fake.cover_calls.lock().unwrap();
+        c.poll(t0());
+        assert_eq!(
+            *fake.cover_calls.lock().unwrap(),
+            calls,
+            "settled cover is not refetched"
+        );
+        // No thumbnail yet: retried a bounded number of times, then picked up if it comes.
+        *fake.cover.lock().unwrap() = None;
+        fake.set(vec![session("Spotify.exe", "C", true)]);
+        c.poll(t0());
+        *fake.cover.lock().unwrap() = Some(red);
+        assert!(c.poll(t0()).unwrap().cover.is_some());
+        *fake.cover.lock().unwrap() = None;
+        fake.set(vec![session("Spotify.exe", "D", true)]);
+        let before = *fake.cover_calls.lock().unwrap();
+        for _ in 0..10 {
+            c.poll(t0());
+        }
+        assert_eq!(*fake.cover_calls.lock().unwrap() - before, COVER_ATTEMPTS);
+    }
+
+    #[test]
+    fn oversized_cover_dimensions_are_rejected() {
+        assert!(decode_cover(&png(4200, 10, |_, _| [1, 2, 3])).is_none());
+    }
+
+    #[test]
+    fn async_calls_share_one_budget_per_poll() {
+        let start = Instant::now();
+        let poll_end = start + StdDuration::from_millis(800);
+        assert_eq!(call_deadline(poll_end, start), Some(start + ASYNC_TIMEOUT));
+        let late = start + StdDuration::from_millis(600);
+        assert_eq!(call_deadline(poll_end, late), Some(poll_end));
+        assert_eq!(call_deadline(poll_end, poll_end), None);
     }
 
     #[test]

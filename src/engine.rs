@@ -321,9 +321,11 @@ impl Engine {
                 "poll-telemetry".into(),
                 Box::new(move || {
                     me.poll_loop("telemetry", interval, || {
+                        // Telemetry first: a slow media session never delays CPU/GPU.
                         me.run_poll("ai_apps", || me.poll_ai_apps());
+                        let telemetry = me.poll_telemetry();
                         me.run_poll("media", || me.poll_media());
-                        me.poll_telemetry()
+                        telemetry
                     })
                 }),
             ));
