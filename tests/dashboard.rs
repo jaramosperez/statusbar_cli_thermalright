@@ -1,12 +1,13 @@
 //! Dashboard layout: formats and rendered invariants.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use image::RgbImage;
 use statusbar::models::{
-    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, LayoutMode,
-    QuotaWindow, SystemTelemetry, ThemeMode, ToolId, ToolStatus,
+    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, LayoutMode, NowPlaying,
+    PlaybackState, QuotaWindow, SystemTelemetry, ThemeMode, ToolId, ToolStatus,
 };
 use statusbar::renderer::dashboard::{
     format_gib_pair, format_rate, select_ai_rows, tint_color, AiRow,
@@ -202,6 +203,7 @@ fn render_apps(tools: &BTreeMap<ToolId, ToolStatus>, apps: &[AiAppStatus], tick:
         tools,
         &SystemTelemetry::default(),
         apps,
+        None,
         &profile(),
         tick,
         now(),
@@ -290,6 +292,99 @@ fn three_rows_stay_inside_their_area() {
     }
     for y in 366..376 {
         for x in 0..480 {
+            assert_eq!(img.get_pixel(x, y).0, DARK_CLI.bg, "({x},{y})");
+        }
+    }
+}
+
+const COVER_RGB: [u8; 3] = [10, 200, 250];
+
+fn track(state: PlaybackState) -> NowPlaying {
+    NowPlaying {
+        app: "Edge".into(),
+        title: "Song title".into(),
+        artist: Some("Artist".into()),
+        state,
+        position_sec: Some(60.0),
+        duration_sec: Some(120.0),
+        sampled_at: now() - Duration::seconds(30),
+        cover: Some(Arc::new(RgbImage::from_pixel(
+            82,
+            82,
+            image::Rgb(COVER_RGB),
+        ))),
+    }
+}
+
+fn render_media(media: Option<&NowPlaying>) -> RgbImage {
+    let tools = claude(|_| {});
+    CanvasRenderer::new().render_with_apps(
+        &tools,
+        &SystemTelemetry::default(),
+        &[],
+        media,
+        &profile(),
+        0,
+        now(),
+    )
+}
+
+fn has_color(
+    img: &RgbImage,
+    xs: std::ops::Range<u32>,
+    ys: std::ops::Range<u32>,
+    c: [u8; 3],
+) -> bool {
+    xs.clone()
+        .any(|x| ys.clone().any(|y| img.get_pixel(x, y).0 == c))
+}
+
+/// Every pixel of the progress bar column is lit (the empty part is dotted).
+fn bar_filled_at(img: &RgbImage, x: u32) -> bool {
+    (450..458).all(|y| img.get_pixel(x, y).0 != DARK_CLI.bg)
+}
+
+#[test]
+fn now_playing_replaces_today() {
+    let img = render_media(Some(&track(PlaybackState::Playing)));
+    assert!(!has_color(&img, 12..468, 380..470, DARK_CLI.bar_green));
+    assert_eq!(img.get_pixel(50, 420).0, COVER_RGB);
+}
+
+#[test]
+fn no_media_still_shows_today() {
+    let img = render_media(None);
+    assert!(has_color(&img, 12..60, 386..420, DARK_CLI.bar_green));
+}
+
+#[test]
+fn missing_cover_draws_app_colored_square() {
+    let mut t = track(PlaybackState::Playing);
+    t.app = "Spotify".into();
+    t.cover = None;
+    let img = render_media(Some(&t));
+    assert_eq!(img.get_pixel(53, 425).0, DARK_CLI.bar_green);
+}
+
+#[test]
+fn progress_extrapolates_while_playing_and_freezes_when_paused() {
+    let at = |p: f64| 106 + (264.0 * p) as u32;
+    let playing = render_media(Some(&track(PlaybackState::Playing)));
+    assert!(bar_filled_at(&playing, at(0.70)));
+    assert!(!bar_filled_at(&playing, at(0.80)));
+    let paused = render_media(Some(&track(PlaybackState::Paused)));
+    assert!(bar_filled_at(&paused, at(0.45)));
+    assert!(!bar_filled_at(&paused, at(0.55)));
+}
+
+#[test]
+fn long_title_stays_inside() {
+    let mut t = track(PlaybackState::Playing);
+    t.title = "Una canción muy larga 🎵 東京の夜 ".repeat(8);
+    t.artist = Some("Artista con nombre larguísimo ".repeat(6));
+    let img = render_media(Some(&t));
+    for y in 398..446 {
+        for x in (95..106).chain(469..480) {
             assert_eq!(img.get_pixel(x, y).0, DARK_CLI.bg, "({x},{y})");
         }
     }

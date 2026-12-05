@@ -7,8 +7,8 @@ use image::{Rgb, RgbImage};
 
 use crate::collectors::local_insights::{format_compact_tokens, format_countdown};
 use crate::models::{
-    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, QuotaWindow,
-    SystemTelemetry, ThemeMode, ToolId, ToolStatus,
+    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, NowPlaying,
+    PlaybackState, QuotaWindow, SystemTelemetry, ThemeMode, ToolId, ToolStatus,
 };
 use crate::renderer::pixels::{
     clip_with_ellipsis, draw_hline, fill_rect, mix, to_single_line, Color, FontEngine,
@@ -592,12 +592,129 @@ fn draw_today(img: &mut RgbImage, fonts: &FontEngine, status: &ToolStatus, pal: 
     }
 }
 
+const COVER_X: i32 = 12;
+const COVER_Y: i32 = 384;
+const COVER_SIZE: i32 = 82;
+const MEDIA_X: i32 = 106;
+const MEDIA_BAR_Y: i32 = 450;
+const MEDIA_BAR_W: i32 = 264;
+
+/// `m:ss`, or `h:mm:ss` from one hour.
+pub fn format_clock(sec: f64) -> String {
+    let total = sec.max(0.0) as u64;
+    let (h, m, s) = (total / 3600, total / 60 % 60, total % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+fn media_color(app: &str, pal: &TerminalPalette) -> Color {
+    match app {
+        "Spotify" => pal.bar_green,
+        "Amazon Music" => pal.cyan_label,
+        _ => pal.coral,
+    }
+}
+
+/// Position now: advances while playing, frozen in pause, within the duration.
+fn media_position(media: &NowPlaying, now: DateTime<Utc>) -> Option<f64> {
+    let mut pos = media.position_sec?;
+    if media.state == PlaybackState::Playing {
+        pos += (now - media.sampled_at).num_milliseconds().max(0) as f64 / 1000.0;
+    }
+    Some(media.duration_sec.map_or(pos, |d| pos.min(d)).max(0.0))
+}
+
+/// Bottom block while something plays: cover, app, title, artist, progress and time.
+fn draw_now_playing(
+    img: &mut RgbImage,
+    fonts: &FontEngine,
+    media: &NowPlaying,
+    now: DateTime<Utc>,
+    pal: &TerminalPalette,
+) {
+    let color = media_color(&media.app, pal);
+    draw_hline(img, 12, RIGHT, 376, pal.divider);
+    match &media.cover {
+        Some(cover) => {
+            for (x, y, p) in cover.enumerate_pixels() {
+                let (x, y) = (COVER_X + x as i32, COVER_Y + y as i32);
+                if x < COVER_X + COVER_SIZE && y < COVER_Y + COVER_SIZE {
+                    img.put_pixel(x as u32, y as u32, *p);
+                }
+            }
+        }
+        None => fill_rect(
+            img,
+            COVER_X,
+            COVER_Y,
+            COVER_X + COVER_SIZE - 1,
+            COVER_Y + COVER_SIZE - 1,
+            color,
+        ),
+    }
+
+    let text_w = RIGHT - MEDIA_X;
+    let mut app_w = text_w;
+    if media.state == PlaybackState::Paused {
+        let label = "en pausa";
+        let w = fonts.measure_text(label, 13.0, true);
+        draw_right(img, fonts, 386, label, 13.0, pal.muted);
+        let icon_x = RIGHT - w - 14;
+        fill_rect(img, icon_x, 388, icon_x + 2, 397, pal.muted);
+        fill_rect(img, icon_x + 6, 388, icon_x + 8, 397, pal.muted);
+        app_w = icon_x - 8 - MEDIA_X;
+    }
+    fonts.draw_text_clipped(img, MEDIA_X, 386, &media.app, 13.0, true, color, app_w);
+    fonts.draw_text_clipped(
+        img,
+        MEDIA_X,
+        402,
+        &media.title,
+        17.0,
+        true,
+        pal.text,
+        text_w,
+    );
+    if let Some(artist) = &media.artist {
+        fonts.draw_text_clipped(img, MEDIA_X, 424, artist, 14.0, false, pal.muted, text_w);
+    }
+
+    let pos = media_position(media, now);
+    let time = match (pos, media.duration_sec) {
+        (Some(p), Some(d)) => format!("{} / {}", format_clock(p), format_clock(d)),
+        (Some(p), None) => format_clock(p),
+        _ => String::new(),
+    };
+    let time_w = fonts.measure_text(&time, 12.0, true);
+    draw_right(img, fonts, 446, &time, 12.0, pal.muted);
+    if let (Some(p), Some(d)) = (pos, media.duration_sec) {
+        let width = MEDIA_BAR_W.min(RIGHT - time_w - 10 - MEDIA_X);
+        let percent = p / d * 100.0;
+        draw_tinted_bar(
+            img,
+            MEDIA_X,
+            MEDIA_BAR_Y,
+            width,
+            8,
+            Some(percent),
+            color,
+            false,
+            0,
+            pal,
+        );
+    }
+}
+
 /// Render the dashboard at a fixed instant (deterministic for tests).
 pub fn render_dashboard_at(
     fonts: &FontEngine,
     tools: &BTreeMap<ToolId, ToolStatus>,
     telemetry: &SystemTelemetry,
     apps: &[AiAppStatus],
+    media: Option<&NowPlaying>,
     profile: &DashboardProfile,
     anim_tick: u64,
     now: DateTime<Utc>,
@@ -617,7 +734,9 @@ pub fn render_dashboard_at(
         let y = AI_ROW_TOP + AI_ROW_STEP * i as i32;
         draw_ai_block(&mut img, fonts, y, row, profile, anim_tick, now, pal);
     }
-    if profile.enabled_tools.contains(&ToolId::ClaudeCode) {
+    if let Some(media) = media {
+        draw_now_playing(&mut img, fonts, media, now, pal);
+    } else if profile.enabled_tools.contains(&ToolId::ClaudeCode) {
         let fallback = ToolStatus::default_for(ToolId::ClaudeCode);
         let claude = tools.get(&ToolId::ClaudeCode).unwrap_or(&fallback);
         draw_today(&mut img, fonts, claude, pal);
