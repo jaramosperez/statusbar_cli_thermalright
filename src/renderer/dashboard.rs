@@ -50,11 +50,28 @@ fn draw_right(img: &mut RgbImage, fonts: &FontEngine, y: i32, text: &str, size: 
     fonts.draw_text(img, RIGHT - width, y, text, size, true, color);
 }
 
+/// Dark theme of the dashboard: the terminal palette with bright grays, readable on the
+/// panel in daylight (the terminal view and Python keep `DARK_CLI`).
+pub const DASHBOARD_DARK: TerminalPalette = TerminalPalette {
+    text: [255, 255, 255],
+    secondary: [235, 235, 235],
+    muted: [215, 215, 215],
+    divider: [140, 140, 140],
+    bar_muted_dim: [150, 150, 150],
+    ..DARK_CLI
+};
+
 /// Fill color of column `i` of a `width`-px bar in its own color: a dark tint up to 25%,
 /// then a linear ramp to `base` at 80%, then towards the text color (35% at the end).
 pub fn tint_color(base: Color, i: i32, width: i32, pal: &TerminalPalette) -> Color {
     let (pos, w) = (i64::from(i) * 100, i64::from(width.max(1)));
-    let dark = mix(pal.bg, base, 30, 100);
+    // On a dark background the tint starts brighter, so bars read in daylight.
+    let floor = if pal.bg.iter().map(|&c| u32::from(c)).sum::<u32>() < 3 * 128 {
+        65
+    } else {
+        30
+    };
+    let dark = mix(pal.bg, base, floor, 100);
     if pos < 25 * w {
         dark
     } else if pos < 80 * w {
@@ -722,7 +739,7 @@ pub fn render_dashboard_at(
 ) -> RgbImage {
     let pal = match profile.theme {
         ThemeMode::White => &WHITE_CLI,
-        ThemeMode::Dark => &DARK_CLI,
+        ThemeMode::Dark => &DASHBOARD_DARK,
     };
     let mut img = RgbImage::from_pixel(480, 480, Rgb(pal.bg));
     draw_header(&mut img, fonts, now, pal);

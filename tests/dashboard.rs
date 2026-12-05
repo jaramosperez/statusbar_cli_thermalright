@@ -10,7 +10,7 @@ use statusbar::models::{
     PlaybackState, QuotaWindow, SystemTelemetry, ThemeMode, ToolId, ToolStatus,
 };
 use statusbar::renderer::dashboard::{
-    format_gib_pair, format_rate, select_ai_rows, tint_color, AiRow,
+    format_gib_pair, format_rate, select_ai_rows, tint_color, AiRow, DASHBOARD_DARK,
 };
 use statusbar::renderer::pixels::{DARK_CLI, WHITE_CLI};
 use statusbar::renderer::CanvasRenderer;
@@ -60,9 +60,9 @@ fn pc_bars_follow_telemetry() {
     assert_eq!(img.dimensions(), (480, 480));
     assert_eq!(
         img.get_pixel(68, 60).0,
-        tint_color(DARK_CLI.blue_label, 0, 260, &DARK_CLI)
+        tint_color(DARK_CLI.blue_label, 0, 260, &DASHBOARD_DARK)
     ); // CPU filled
-    assert_eq!(img.get_pixel(68, 78).0, DARK_CLI.bar_muted_dim); // GPU unknown
+    assert_eq!(img.get_pixel(68, 78).0, DASHBOARD_DARK.bar_muted_dim); // GPU unknown
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn claude_context_bar_and_thinking_animation() {
     let a = render_tools(&tools, 0);
     assert_eq!(
         a.get_pixel(60, 220).0,
-        tint_color(DARK_CLI.badge_claude, 38, 310, &DARK_CLI)
+        tint_color(DARK_CLI.badge_claude, 38, 310, &DASHBOARD_DARK)
     ); // past the tick-0 sweep
     assert_ne!(a.as_raw(), render_tools(&tools, 3).as_raw());
 }
@@ -260,11 +260,11 @@ fn app_context_bar_is_drawn_from_tokens() {
     let img = render_apps(&BTreeMap::new(), &[oc], 0);
     assert_eq!(
         img.get_pixel(60, 220).0,
-        tint_color(DARK_CLI.teal, 38, 310, &DARK_CLI)
+        tint_color(DARK_CLI.teal, 38, 310, &DASHBOARD_DARK)
     ); // filled
     assert_eq!(
         img.get_pixel(301, 220).0,
-        tint_color(DARK_CLI.teal, 0, 310, &DARK_CLI)
+        tint_color(DARK_CLI.teal, 0, 310, &DASHBOARD_DARK)
     ); // empty dot
 }
 
@@ -388,4 +388,28 @@ fn long_title_stays_inside() {
             assert_eq!(img.get_pixel(x, y).0, DARK_CLI.bg, "({x},{y})");
         }
     }
+}
+
+#[test]
+fn dark_dashboard_is_high_contrast_for_daylight() {
+    let d = &DASHBOARD_DARK;
+    assert_eq!(d.bg, DARK_CLI.bg);
+    assert_eq!(
+        (d.text, d.secondary, d.muted, d.divider, d.bar_muted_dim),
+        ([255; 3], [235; 3], [215; 3], [140; 3], [150; 3])
+    );
+    // Bars start at 65 % of their own color on the dark background, 30 % on white.
+    let start = |pal, base: [u8; 3]| tint_color(base, 0, 100, pal);
+    let blue = DARK_CLI.blue_label;
+    let at = |bg: [u8; 3], base: [u8; 3], pct: i32| -> [u8; 3] {
+        std::array::from_fn(|c| ((bg[c] as i32 * (100 - pct) + base[c] as i32 * pct) / 100) as u8)
+    };
+    assert_eq!(start(d, blue), at(d.bg, blue, 65));
+    assert_eq!(
+        start(&WHITE_CLI, WHITE_CLI.blue_label),
+        at(WHITE_CLI.bg, WHITE_CLI.blue_label, 30)
+    );
+    // The rendered dark dashboard uses it: the CPU bar bracket is the bright gray.
+    let img = render(&SystemTelemetry::default());
+    assert!(has_color(&img, 56..68, 50..76, d.muted));
 }
