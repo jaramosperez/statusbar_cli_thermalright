@@ -326,7 +326,6 @@ impl Engine {
         if self.inner.telemetry.is_some()
             || self.inner.ai_apps.is_some()
             || self.inner.media.is_some()
-            || self.inner.github.is_some()
         {
             let me = self.clone();
             let interval = self.inner.fast_poll;
@@ -338,9 +337,19 @@ impl Engine {
                         me.run_poll("ai_apps", || me.poll_ai_apps());
                         let telemetry = me.poll_telemetry();
                         me.run_poll("media", || me.poll_media());
-                        me.run_poll("github", || me.poll_github());
                         telemetry
                     })
+                }),
+            ));
+        }
+        if self.inner.github.is_some() {
+            // Own thread: `gh` can take seconds (or hang until killed) and must never delay
+            // the PC telemetry. The collector caches for 30 min, so this tick is cheap.
+            let me = self.clone();
+            threads.push(spawn(
+                "poll-github".into(),
+                Box::new(move || {
+                    me.poll_loop("github", Duration::from_secs(60), || me.poll_github())
                 }),
             ));
         }

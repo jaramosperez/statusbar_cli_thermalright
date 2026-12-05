@@ -16,6 +16,8 @@ pub type GithubPoll = Box<dyn FnMut() -> Option<GithubActivity> + Send>;
 pub const REFRESH: Duration = Duration::from_secs(30 * 60);
 pub const RETRY: Duration = Duration::from_secs(5 * 60);
 const GH_TIMEOUT: Duration = Duration::from_secs(10);
+/// Without a successful refresh for this long (logged out, offline), the block goes away.
+pub const EXPIRE: Duration = Duration::from_secs(24 * 3600);
 
 const QUERY: &str = "query { viewer { contributionsCollection { contributionCalendar { \
     totalContributions weeks { contributionDays { contributionCount contributionLevel date } } } } } }";
@@ -37,6 +39,18 @@ pub fn streak(counts: &[u32]) -> u32 {
         days.next();
     }
     days.take_while(|&&c| c > 0).count() as u32
+}
+
+/// Today's count and the streak as of the local date `today`: the calendar may still end
+/// yesterday (refreshed every 30 min, possibly in another time zone).
+pub fn today_and_streak(g: &GithubActivity, today: NaiveDate) -> (u32, u32) {
+    if g.last_date >= today {
+        (g.today, g.streak_days)
+    } else if g.last_date.succ_opt() == Some(today) {
+        (0, if g.today > 0 { g.streak_days } else { 0 })
+    } else {
+        (0, 0)
+    }
 }
 
 pub fn parse_calendar(v: &Value) -> Option<GithubActivity> {
@@ -101,6 +115,7 @@ fn gh_fetch() -> Result<Value, String> {
 pub struct GithubCollector {
     fetch: GithubFetch,
     last: Option<GithubActivity>,
+    last_ok: Option<Instant>,
     next_at: Option<Instant>,
     last_error: Option<String>,
 }
@@ -116,12 +131,14 @@ impl GithubCollector {
         Self {
             fetch,
             last: None,
+            last_ok: None,
             next_at: None,
             last_error: None,
         }
     }
 
-    /// Cached calendar; refreshed every 30 min, 5 min after an error.
+    /// Cached calendar; refreshed every 30 min, 5 min after an error, dropped after a day
+    /// without a successful refresh.
     pub fn poll(&mut self, now: Instant) -> Option<GithubActivity> {
         if self.next_at.is_none_or(|t| now >= t) {
             let result = (self.fetch)().and_then(|v| {
@@ -130,6 +147,7 @@ impl GithubCollector {
             match result {
                 Ok(activity) => {
                     self.last = Some(activity);
+                    self.last_ok = Some(now);
                     self.last_error = None;
                     self.next_at = Some(now + REFRESH);
                 }
@@ -139,6 +157,9 @@ impl GithubCollector {
                         self.last_error = Some(e);
                     }
                     self.next_at = Some(now + RETRY);
+                    if self.last_ok.is_none_or(|t| now.duration_since(t) > EXPIRE) {
+                        self.last = None;
+                    }
                 }
             }
         }
@@ -187,6 +208,34 @@ mod tests {
         assert_eq!(streak(&[1, 2, 3, 0]), 3);
         assert_eq!(streak(&[1, 0, 0]), 0);
         assert_eq!(streak(&[]), 0);
+    }
+
+    #[test]
+    fn data_expires_after_a_day_of_failures() {
+        let fail = Arc::new(Mutex::new(false));
+        let f2 = fail.clone();
+        let mut g = GithubCollector::new(Box::new(move || {
+            if *f2.lock().unwrap() {
+                Err("logged out".into())
+            } else {
+                Ok(calendar())
+            }
+        }));
+        let t0 = Instant::now();
+        let hours = |h: u64| t0 + Duration::from_secs(h * 3600);
+        assert!(g.poll(t0).is_some());
+        *fail.lock().unwrap() = true;
+        assert!(g.poll(hours(23)).is_some());
+        assert!(g.poll(hours(25)).is_none());
+    }
+
+    #[test]
+    fn today_and_streak_follow_the_local_date() {
+        let g = parse_calendar(&calendar()).unwrap(); // ends 2026-12-01: 4 today, streak 2
+        let d = |day| NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
+        assert_eq!(today_and_streak(&g, d(1)), (4, 2));
+        assert_eq!(today_and_streak(&g, d(2)), (0, 2)); // calendar not refreshed yet
+        assert_eq!(today_and_streak(&g, d(3)), (0, 0));
     }
 
     #[test]

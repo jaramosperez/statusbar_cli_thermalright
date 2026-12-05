@@ -740,7 +740,13 @@ const GRID_WEEKS: i32 = 53;
 
 /// Contribution calendar (one column per week, Sunday on top, this week on the right)
 /// and the year total, today and streak.
-fn draw_github(img: &mut RgbImage, fonts: &FontEngine, gh: &GithubActivity, pal: &TerminalPalette) {
+fn draw_github(
+    img: &mut RgbImage,
+    fonts: &FontEngine,
+    gh: &GithubActivity,
+    now: DateTime<Utc>,
+    pal: &TerminalPalette,
+) {
     use chrono::Datelike;
     draw_section(img, fonts, GITHUB_TOP, "GITHUB", pal.purple, pal);
     let color = |level: u8| match level {
@@ -770,10 +776,12 @@ fn draw_github(img: &mut RgbImage, fonts: &FontEngine, gh: &GithubActivity, pal:
         );
     }
     let stats_x = GRID_X + GRID_WEEKS * GRID_STEP + 12;
+    let (today, streak) =
+        crate::collectors::github::today_and_streak(gh, now.with_timezone(&Local).date_naive());
     let lines = [
         (format!("{} / año", gh.total), pal.text),
-        (format!("hoy {}", gh.today), pal.bar_green),
-        (format!("racha {}d", gh.streak_days), pal.muted),
+        (format!("hoy {today}"), pal.bar_green),
+        (format!("racha {streak}d"), pal.muted),
     ];
     for (k, (text, c)) in lines.iter().enumerate() {
         let y = GRID_Y - 3 + 13 * k as i32;
@@ -810,7 +818,7 @@ pub fn render_dashboard_at(
         draw_ai_block(&mut img, fonts, y, row, profile, anim_tick, now, pal);
     }
     if let Some(gh) = github {
-        draw_github(&mut img, fonts, gh, pal);
+        draw_github(&mut img, fonts, gh, now, pal);
     }
     if let Some(media) = media {
         draw_now_playing(&mut img, fonts, media, now, pal);
