@@ -45,6 +45,7 @@ class LayoutMode(StrEnum):
     overview = "overview"
     focus = "focus"
     hybrid = "hybrid"
+    dashboard = "dashboard"  # Rust only; Python renders the terminal layout
 
 
 class TerminalViewMode(StrEnum):

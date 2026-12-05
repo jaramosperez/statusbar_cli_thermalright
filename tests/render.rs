@@ -32,6 +32,7 @@ fn frames_are_480x480_and_deterministic_at_a_fixed_instant() {
         LayoutMode::Overview,
         LayoutMode::Focus,
         LayoutMode::Hybrid,
+        LayoutMode::Dashboard,
     ] {
         for theme in [ThemeMode::Dark, ThemeMode::White] {
             for view in [
@@ -78,6 +79,7 @@ fn every_layout_renders_with_no_enabled_tools() {
         LayoutMode::Overview,
         LayoutMode::Focus,
         LayoutMode::Hybrid,
+        LayoutMode::Dashboard,
     ] {
         let profile = DashboardProfile {
             layout,

@@ -120,6 +120,8 @@ pub enum LayoutMode {
     Overview,
     Focus,
     Hybrid,
+    /// PC metrics and AI context (Rust only).
+    Dashboard,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, clap::ValueEnum)]
