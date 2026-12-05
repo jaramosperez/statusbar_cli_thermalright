@@ -341,6 +341,14 @@ pub struct SystemTelemetry {
     pub gpu_temp_c: Option<f64>,
     pub ram_percent: Option<f64>,
     pub last_updated: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_mem_used_mib: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_mem_total_mib: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ram_used_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ram_total_bytes: Option<u64>,
 }
 
 #[derive(Debug, Error)]

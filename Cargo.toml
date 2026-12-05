@@ -16,6 +16,7 @@ log = { version = "0.4", features = ["std"] }
 minifb = "0.28"
 netstat2 = "0.11"
 nusb = "0.1"
+nvml-wrapper = "0.10"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
 rusqlite = { version = "0.32", features = ["bundled"] }

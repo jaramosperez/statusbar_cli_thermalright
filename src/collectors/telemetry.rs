@@ -9,6 +9,7 @@ use regex::Regex;
 use serde_json::Value;
 use sysinfo::{MemoryRefreshKind, System};
 
+use crate::collectors::gpu::{nvml_reader, GpuRead, GpuSample};
 use crate::models::SystemTelemetry;
 
 pub const DEFAULT_LHM_URL: &str = "http://127.0.0.1:8085/data.json";
@@ -115,11 +116,12 @@ pub struct SystemTelemetryCollector {
     lhm_url: String,
     fetch: LhmFetch,
     sys: System,
+    gpu: Option<GpuRead>,
 }
 
 impl Default for SystemTelemetryCollector {
     fn default() -> Self {
-        Self::new(DEFAULT_LHM_URL, Box::new(http_lhm_fetch))
+        Self::new(DEFAULT_LHM_URL, Box::new(http_lhm_fetch)).with_gpu(nvml_reader())
     }
 }
 
@@ -132,7 +134,14 @@ impl SystemTelemetryCollector {
             lhm_url: lhm_url.to_string(),
             fetch,
             sys,
+            gpu: None,
         }
+    }
+
+    /// Adds a driver-level GPU source; its values win over LibreHardwareMonitor.
+    pub fn with_gpu(mut self, read: GpuRead) -> Self {
+        self.gpu = Some(read);
+        self
     }
 
     /// Collect host metrics, degrading gracefully when sensors are absent.
@@ -157,12 +166,22 @@ impl SystemTelemetryCollector {
         if let Some(tree) = (self.fetch)(&self.lhm_url).filter(Value::is_object) {
             walk_lhm_tree(&tree, &mut sensors, "");
         }
+        let used = total - self.sys.available_memory().min(total);
+        let gpu: GpuSample = self
+            .gpu
+            .as_mut()
+            .and_then(|read| read())
+            .unwrap_or_default();
         SystemTelemetry {
             available: true,
             cpu_percent: Some(round1(cpu.clamp(0.0, 100.0))),
             cpu_temp_c: sensors.cpu_temp_c,
-            gpu_percent: sensors.gpu_percent,
-            gpu_temp_c: sensors.gpu_temp_c,
+            gpu_percent: gpu.percent.or(sensors.gpu_percent),
+            gpu_temp_c: gpu.temp_c.or(sensors.gpu_temp_c),
+            gpu_mem_used_mib: gpu.mem_used_mib,
+            gpu_mem_total_mib: gpu.mem_total_mib,
+            ram_used_bytes: Some(used),
+            ram_total_bytes: Some(total),
             ram_percent: Some(round1(ram.clamp(0.0, 100.0))),
             last_updated: Some(now),
         }
@@ -188,5 +207,45 @@ mod tests {
         assert!(t.available);
         assert_eq!(t.cpu_temp_c, Some(61.4));
         assert!(t.ram_percent.is_some_and(|r| r > 0.0 && r <= 100.0));
+    }
+
+    fn collector() -> SystemTelemetryCollector {
+        SystemTelemetryCollector::new(
+            "x",
+            Box::new(|_| Some(serde_json::json!({"Text": "GPU Core", "Value": "40.0 %"}))),
+        )
+    }
+
+    #[test]
+    fn gpu_reader_wins_over_lhm_and_fills_memory() {
+        let mut c = collector().with_gpu(Box::new(|| {
+            Some(GpuSample {
+                percent: Some(97.0),
+                temp_c: Some(53.0),
+                mem_used_mib: Some(14831),
+                mem_total_mib: Some(16303),
+            })
+        }));
+        let t = c.poll();
+        assert_eq!((t.gpu_percent, t.gpu_temp_c), (Some(97.0), Some(53.0)));
+        assert_eq!(
+            (t.gpu_mem_used_mib, t.gpu_mem_total_mib),
+            (Some(14831), Some(16303))
+        );
+        assert!(t.ram_used_bytes.unwrap() <= t.ram_total_bytes.unwrap());
+    }
+
+    #[test]
+    fn failing_gpu_reader_falls_back_to_lhm() {
+        let t = collector().with_gpu(Box::new(|| None)).poll();
+        assert!(t.available);
+        assert_eq!(t.gpu_percent, Some(40.0));
+        assert_eq!(t.gpu_mem_total_mib, None);
+    }
+
+    #[test]
+    fn empty_new_fields_are_not_serialized() {
+        let v = serde_json::to_value(SystemTelemetry::default()).unwrap();
+        assert!(v.get("gpu_mem_used_mib").is_none() && v.get("ram_total_bytes").is_none());
     }
 }
