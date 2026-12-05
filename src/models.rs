@@ -313,6 +313,43 @@ impl ToolStatus {
     }
 }
 
+/// AI applications that are not `ToolId`s (no hooks, Rust-only dashboard rows).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AiAppId {
+    #[default]
+    OpenCode,
+    Codex,
+    Grok,
+}
+
+impl AiAppId {
+    pub fn display_name(self) -> &'static str {
+        match self {
+            AiAppId::OpenCode => "OpenCode",
+            AiAppId::Codex => "Codex",
+            AiAppId::Grok => "Grok",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct AiAppStatus {
+    pub app: AiAppId,
+    pub model: Option<String>,
+    pub thinking: bool,
+    pub action: Option<String>,
+    pub last_activity_at: Option<DateTime<Utc>>,
+    pub context_used_tokens: Option<u64>,
+    pub context_window: Option<u64>,
+    pub primary_quota: Option<QuotaWindow>,
+    pub secondary_quota: Option<QuotaWindow>,
+    pub tok_per_sec: Option<f64>,
+    /// Local server label, e.g. "Strata (local)".
+    pub server: Option<String>,
+}
+
 pub fn apply_thinking_watchdog(
     mut status: ToolStatus,
     now: DateTime<Utc>,

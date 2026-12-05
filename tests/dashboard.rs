@@ -2,13 +2,15 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{TimeZone, Utc};
+use chrono::{DateTime, Duration, TimeZone, Utc};
 use image::RgbImage;
 use statusbar::models::{
-    ActivityState, ConnectionState, DashboardProfile, LayoutMode, QuotaWindow, SystemTelemetry,
-    ThemeMode, ToolId, ToolStatus,
+    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, LayoutMode,
+    QuotaWindow, SystemTelemetry, ThemeMode, ToolId, ToolStatus,
 };
-use statusbar::renderer::dashboard::{format_gib_pair, format_rate, tint_color};
+use statusbar::renderer::dashboard::{
+    format_gib_pair, format_rate, select_ai_rows, tint_color, AiRow,
+};
 use statusbar::renderer::pixels::{DARK_CLI, WHITE_CLI};
 use statusbar::renderer::CanvasRenderer;
 
@@ -174,4 +176,111 @@ fn tint_is_flat_to_25_then_ramps() {
     assert_ne!(tint_color(base, 100, w, pal), tint_color(base, 200, w, pal));
     assert_eq!(tint_color(base, 320, w, pal), base);
     assert_ne!(tint_color(base, 399, w, pal), base); // lighter than base at the end
+}
+
+fn now() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 12, 5, 3, 16, 42).unwrap()
+}
+
+fn app(id: AiAppId, mins_ago: i64) -> AiAppStatus {
+    AiAppStatus {
+        app: id,
+        last_activity_at: Some(now() - Duration::minutes(mins_ago)),
+        ..Default::default()
+    }
+}
+
+fn row_name(row: &AiRow) -> &'static str {
+    match row {
+        AiRow::Tool(s) => s.tool_id.display_name(),
+        AiRow::App(a) => a.app.display_name(),
+    }
+}
+
+fn render_apps(tools: &BTreeMap<ToolId, ToolStatus>, apps: &[AiAppStatus], tick: u64) -> RgbImage {
+    CanvasRenderer::new().render_with_apps(
+        tools,
+        &SystemTelemetry::default(),
+        apps,
+        &profile(),
+        tick,
+        now(),
+    )
+}
+
+#[test]
+fn rows_are_the_three_most_recent_within_a_day() {
+    let tools = claude(|st| {
+        st.activity = ActivityState::Idle;
+        st.details.last_activity_at = Some(now() - Duration::minutes(30));
+    });
+    let apps = [
+        app(AiAppId::OpenCode, 1),
+        app(AiAppId::Codex, 60),
+        app(AiAppId::Grok, 5),
+        app(AiAppId::Codex, 60 * 25),
+    ];
+    let rows = select_ai_rows(&tools, &apps, &profile(), now());
+    let names: Vec<_> = rows.iter().map(row_name).collect();
+    assert_eq!(names, ["OpenCode", "Grok", "Claude Code"]);
+}
+
+#[test]
+fn thinking_and_future_timestamps_rank_as_now() {
+    let mut thinking = app(AiAppId::Codex, 600);
+    thinking.thinking = true;
+    let mut future = app(AiAppId::Grok, 0);
+    future.last_activity_at = Some(now() + Duration::days(3));
+    let apps = [future, thinking, app(AiAppId::OpenCode, 2)];
+    let none = BTreeMap::new();
+    let rows = select_ai_rows(&none, &apps, &profile(), now());
+    assert_eq!(
+        rows.iter().map(row_name).collect::<Vec<_>>(),
+        ["Codex", "Grok", "OpenCode"]
+    );
+}
+
+#[test]
+fn app_context_bar_is_drawn_from_tokens() {
+    let mut oc = app(AiAppId::OpenCode, 0);
+    oc.context_used_tokens = Some(131_072);
+    oc.context_window = Some(262_144);
+    let img = render_apps(&BTreeMap::new(), &[oc], 0);
+    assert_eq!(
+        img.get_pixel(60, 220).0,
+        tint_color(DARK_CLI.teal, 38, 310, &DARK_CLI)
+    ); // filled
+    assert_eq!(
+        img.get_pixel(301, 220).0,
+        tint_color(DARK_CLI.teal, 0, 310, &DARK_CLI)
+    ); // empty dot
+}
+
+#[test]
+fn three_rows_stay_inside_their_area() {
+    let mut apps = vec![
+        app(AiAppId::OpenCode, 1),
+        app(AiAppId::Codex, 2),
+        app(AiAppId::Grok, 3),
+    ];
+    for a in &mut apps {
+        a.model = Some("m".repeat(120));
+        a.thinking = true;
+        a.action = Some("a".repeat(120));
+        a.context_used_tokens = Some(10);
+        a.context_window = Some(20);
+        a.tok_per_sec = Some(190.0);
+        a.server = Some("Strata (local)".into());
+    }
+    let img = render_apps(&BTreeMap::new(), &apps, 0);
+    for y in 175..376 {
+        for x in 470..480 {
+            assert_eq!(img.get_pixel(x, y).0, DARK_CLI.bg, "({x},{y})");
+        }
+    }
+    for y in 366..376 {
+        for x in 0..480 {
+            assert_eq!(img.get_pixel(x, y).0, DARK_CLI.bg, "({x},{y})");
+        }
+    }
 }

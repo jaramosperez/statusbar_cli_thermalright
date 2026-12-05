@@ -7,8 +7,8 @@ use image::{Rgb, RgbImage};
 
 use crate::collectors::local_insights::{format_compact_tokens, format_countdown};
 use crate::models::{
-    ActivityState, ConnectionState, DashboardProfile, QuotaWindow, SystemTelemetry, ThemeMode,
-    ToolId, ToolStatus,
+    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, QuotaWindow,
+    SystemTelemetry, ThemeMode, ToolId, ToolStatus,
 };
 use crate::renderer::pixels::{
     clip_with_ellipsis, draw_hline, fill_rect, mix, to_single_line, Color, FontEngine,
@@ -19,6 +19,8 @@ use crate::renderer::terminal::{draw_activity_band, typed_prefix};
 const RIGHT: i32 = 468;
 const PC_ROW_TOP: i32 = 56;
 const PC_ROW_STEP: i32 = 22;
+const AI_ROW_TOP: i32 = 196;
+const AI_ROW_STEP: i32 = 58;
 const GIB: f64 = (1u64 << 30) as f64;
 
 /// `800 KB/s` below 1 MiB/s, `12.4 MB/s` above.
@@ -278,46 +280,213 @@ fn draw_quota(
     text
 }
 
-/// One AI application: name/model/state, context bar, quota windows (~62 px).
+/// One row of the AI block: a hook-driven tool or another AI application.
+#[derive(Debug, Clone, Copy)]
+pub enum AiRow<'a> {
+    Tool(&'a ToolStatus),
+    App(&'a AiAppStatus),
+}
+
+impl AiRow<'_> {
+    /// Tie-break order: Claude, OpenCode, Codex, Grok, Cursor, Antigravity.
+    fn rank(&self) -> u8 {
+        match self {
+            AiRow::Tool(s) => match s.tool_id {
+                ToolId::ClaudeCode => 0,
+                ToolId::Cursor => 4,
+                ToolId::Antigravity => 5,
+            },
+            AiRow::App(a) => match a.app {
+                AiAppId::OpenCode => 1,
+                AiAppId::Codex => 2,
+                AiAppId::Grok => 3,
+            },
+        }
+    }
+
+    fn thinking(&self) -> bool {
+        match self {
+            AiRow::Tool(s) => s.activity == ActivityState::Thinking,
+            AiRow::App(a) => a.thinking,
+        }
+    }
+
+    fn last_activity(&self) -> Option<DateTime<Utc>> {
+        match self {
+            AiRow::Tool(s) => s.details.last_activity_at.max(s.activity_since),
+            AiRow::App(a) => a.last_activity_at,
+        }
+    }
+}
+
+/// Up to 3 rows active in the last 24 h, most recent first (thinking counts as `now`).
+pub fn select_ai_rows<'a>(
+    tools: &'a BTreeMap<ToolId, ToolStatus>,
+    apps: &'a [AiAppStatus],
+    profile: &DashboardProfile,
+    now: DateTime<Utc>,
+) -> Vec<AiRow<'a>> {
+    let since = now - chrono::Duration::hours(24);
+    let mut rows: Vec<(DateTime<Utc>, AiRow<'a>)> = tools
+        .values()
+        .filter(|s| profile.enabled_tools.contains(&s.tool_id))
+        .map(AiRow::Tool)
+        .chain(apps.iter().map(AiRow::App))
+        .filter_map(|row| {
+            let at = if row.thinking() {
+                now
+            } else {
+                row.last_activity()?.min(now)
+            };
+            (at >= since).then_some((at, row))
+        })
+        .collect();
+    rows.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.rank().cmp(&b.1.rank())));
+    rows.into_iter().take(3).map(|(_, row)| row).collect()
+}
+
+fn app_color(app: AiAppId, pal: &TerminalPalette) -> Color {
+    match app {
+        AiAppId::OpenCode => pal.teal,
+        AiAppId::Codex => pal.secondary,
+        AiAppId::Grok => pal.gold_label,
+    }
+}
+
+/// `2s`, `5m`, `3h`.
+fn ago(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    let secs = (now - at).num_seconds().max(0);
+    match secs {
+        0..=59 => format!("{secs}s"),
+        60..=3599 => format!("{}m", secs / 60),
+        _ => format!("{}h", secs / 3600),
+    }
+}
+
+/// What a row shows, independent of where it came from.
+struct AiView<'a> {
+    name: &'static str,
+    color: Color,
+    dimmed: bool,
+    model: Option<&'a str>,
+    thinking: bool,
+    action: Option<&'a str>,
+    last_activity_at: Option<DateTime<Utc>>,
+    bar_percent: Option<f64>,
+    bar_text: String,
+    primary: Option<&'a QuotaWindow>,
+    secondary: Option<&'a QuotaWindow>,
+    tok_per_sec: Option<f64>,
+    server: Option<&'a str>,
+}
+
+fn view<'a>(row: &AiRow<'a>, now: DateTime<Utc>, pal: &TerminalPalette) -> AiView<'a> {
+    match *row {
+        AiRow::Tool(s) => {
+            let d = &s.details;
+            let quota_bar = s.tool_id != ToolId::ClaudeCode;
+            let (bar_percent, bar_text) = if quota_bar {
+                let p = s.primary_quota.as_ref().and_then(|q| q.used_percent);
+                (
+                    p,
+                    p.map_or_else(|| "--".into(), |p| format!("cuota {p:.0}%")),
+                )
+            } else {
+                let p = d.context_used_percent;
+                let tokens = d
+                    .context_tokens_text
+                    .as_deref()
+                    .and_then(|t| t.split('/').next())
+                    .unwrap_or("");
+                let text = p.map_or_else(
+                    || "--".into(),
+                    |p| format!("{p:.0}% {tokens}").trim_end().to_string(),
+                );
+                (p, text)
+            };
+            AiView {
+                name: s.tool_id.display_name(),
+                color: pal.badge_bg(s.tool_id),
+                dimmed: s.connection != ConnectionState::Online,
+                model: Some(
+                    s.active_model
+                        .as_deref()
+                        .unwrap_or_else(|| s.connection.as_str()),
+                ),
+                thinking: s.activity == ActivityState::Thinking,
+                action: d.current_action.as_deref(),
+                last_activity_at: d.last_activity_at,
+                bar_percent,
+                bar_text,
+                primary: s.primary_quota.as_ref(),
+                secondary: s.secondary_quota.as_ref(),
+                tok_per_sec: None,
+                server: None,
+            }
+        }
+        AiRow::App(a) => {
+            let percent = match (a.context_used_tokens, a.context_window) {
+                (Some(used), Some(window)) if window > 0 => {
+                    Some((used as f64 / window as f64 * 100.0).min(100.0))
+                }
+                _ => None,
+            };
+            let bar_text = percent.map_or_else(
+                || "--".into(),
+                |p| format!("{p:.0}% {}", format_compact_tokens(a.context_used_tokens)),
+            );
+            let recent = a
+                .last_activity_at
+                .is_some_and(|t| now - t < chrono::Duration::minutes(10));
+            AiView {
+                name: a.app.display_name(),
+                color: app_color(a.app, pal),
+                dimmed: !a.thinking && !recent,
+                model: a.model.as_deref(),
+                thinking: a.thinking,
+                action: a.action.as_deref(),
+                last_activity_at: a.last_activity_at,
+                bar_percent: percent,
+                bar_text,
+                primary: a.primary_quota.as_ref(),
+                secondary: a.secondary_quota.as_ref(),
+                tok_per_sec: a.tok_per_sec,
+                server: a.server.as_deref(),
+            }
+        }
+    }
+}
+
+/// One AI row: name/model/state, context bar, and quotas or local server line (60 px).
 #[allow(clippy::too_many_arguments)]
 fn draw_ai_block(
     img: &mut RgbImage,
     fonts: &FontEngine,
     y: i32,
-    status: &ToolStatus,
+    row: &AiRow,
     profile: &DashboardProfile,
     anim_tick: u64,
     now: DateTime<Utc>,
     pal: &TerminalPalette,
 ) {
-    let details = &status.details;
-    let thinking = status.activity == ActivityState::Thinking;
-    let accent = pal.badge_bg(status.tool_id);
-    let name_color = if status.connection == ConnectionState::Online {
-        accent
-    } else {
-        pal.muted
-    };
-    let name = status.tool_id.display_name();
-    fonts.draw_text(img, 12, y, name, 17.0, true, name_color);
-    let model_x = 12 + fonts.measure_text(name, 17.0, true) + 8;
-    let model = status
-        .active_model
-        .as_deref()
-        .unwrap_or_else(|| status.connection.as_str());
-    let model = clipped(fonts, model, 13.0, 150);
-    fonts.draw_text(img, model_x, y + 3, &model, 13.0, true, pal.muted);
+    let v = view(row, now, pal);
+    let accent = v.color;
+    let name_color = if v.dimmed { pal.muted } else { accent };
+    fonts.draw_text(img, 12, y, v.name, 17.0, true, name_color);
+    let model_x = 12 + fonts.measure_text(v.name, 17.0, true) + 8;
+    if let Some(model) = v.model {
+        let model = clipped(fonts, model, 13.0, 150);
+        fonts.draw_text(img, model_x, y + 3, &model, 13.0, true, pal.muted);
+    }
 
-    let (state, state_color) = if thinking {
-        let action = details.current_action.as_deref().unwrap_or("pensando");
-        let typed = typed_prefix(action, details.last_activity_at, now);
+    let (state, state_color) = if v.thinking {
+        let typed = typed_prefix(v.action.unwrap_or("pensando"), v.last_activity_at, now);
         (clipped(fonts, &typed, 13.0, 150), accent)
     } else {
         ("inactivo".to_string(), pal.muted)
     };
     draw_right(img, fonts, y + 3, &state, 13.0, state_color);
 
-    let context = details.context_used_percent;
     draw_bracket_bar(
         img,
         fonts,
@@ -325,23 +494,37 @@ fn draw_ai_block(
         y + 20,
         330,
         14,
-        context,
+        v.bar_percent,
         accent,
-        thinking,
+        v.thinking,
         anim_tick,
         pal,
     );
-    let tokens = details
-        .context_tokens_text
-        .as_deref()
-        .and_then(|t| t.split('/').next())
-        .unwrap_or("");
-    let value = context.map_or_else(
-        || "--".to_string(),
-        |p| format!("{p:.0}% {tokens}").trim_end().to_string(),
-    );
-    let value_color = if context.is_some() { accent } else { pal.muted };
-    draw_right(img, fonts, y + 19, &value, 15.0, value_color);
+    let value_color = if v.bar_percent.is_some() {
+        accent
+    } else {
+        pal.muted
+    };
+    draw_right(img, fonts, y + 19, &v.bar_text, 15.0, value_color);
+
+    if v.tok_per_sec.is_some() || v.server.is_some() {
+        let mut x = 12;
+        if let Some(rate) = v.tok_per_sec {
+            let text = format!("{rate:.0} tok/s");
+            fonts.draw_text(img, x, y + 38, &text, 13.0, true, accent);
+            x += fonts.measure_text(&text, 13.0, true) + 8;
+        }
+        let mut rest: Vec<String> = Vec::new();
+        if let Some(server) = v.server {
+            rest.push(server.to_string());
+        }
+        if let Some(at) = v.last_activity_at {
+            rest.push(format!("hace {}", ago(at, now)));
+        }
+        let text = rest.join(" · ");
+        fonts.draw_text_clipped(img, x, y + 39, &text, 12.0, true, pal.muted, RIGHT - x);
+        return;
+    }
 
     let show_reset = profile.show_reset_timers;
     let hourly = draw_quota(
@@ -351,7 +534,7 @@ fn draw_ai_block(
         y + 40,
         "5H",
         pal.bar_amber,
-        status.primary_quota.as_ref(),
+        v.primary,
         show_reset,
         now,
         pal,
@@ -364,7 +547,7 @@ fn draw_ai_block(
         y + 40,
         "SEM",
         pal.cyan_label,
-        status.secondary_quota.as_ref(),
+        v.secondary,
         show_reset,
         now,
         pal,
@@ -409,6 +592,7 @@ pub fn render_dashboard_at(
     fonts: &FontEngine,
     tools: &BTreeMap<ToolId, ToolStatus>,
     telemetry: &SystemTelemetry,
+    apps: &[AiAppStatus],
     profile: &DashboardProfile,
     anim_tick: u64,
     now: DateTime<Utc>,
@@ -420,11 +604,17 @@ pub fn render_dashboard_at(
     let mut img = RgbImage::from_pixel(480, 480, Rgb(pal.bg));
     draw_header(&mut img, fonts, now, pal);
     draw_pc(&mut img, fonts, telemetry, pal);
-    if profile.enabled_tools.contains(&ToolId::ClaudeCode) {
+    let rows = select_ai_rows(tools, apps, profile, now);
+    if !rows.is_empty() {
         draw_section(&mut img, fonts, 175, "IA · CONTEXTO", pal.blue_label, pal);
+    }
+    for (i, row) in rows.iter().enumerate() {
+        let y = AI_ROW_TOP + AI_ROW_STEP * i as i32;
+        draw_ai_block(&mut img, fonts, y, row, profile, anim_tick, now, pal);
+    }
+    if profile.enabled_tools.contains(&ToolId::ClaudeCode) {
         let fallback = ToolStatus::default_for(ToolId::ClaudeCode);
         let claude = tools.get(&ToolId::ClaudeCode).unwrap_or(&fallback);
-        draw_ai_block(&mut img, fonts, 196, claude, profile, anim_tick, now, pal);
         draw_today(&mut img, fonts, claude, pal);
     }
     img
