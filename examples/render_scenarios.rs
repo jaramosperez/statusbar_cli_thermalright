@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
-use statusbar::models::{DashboardProfile, SystemTelemetry, ToolId, ToolStatus};
+use statusbar::models::{AiAppStatus, DashboardProfile, SystemTelemetry, ToolId, ToolStatus};
 use statusbar::renderer::CanvasRenderer;
 
 #[derive(Deserialize)]
@@ -19,6 +19,8 @@ struct Scenario {
     profile: DashboardProfile,
     tools: BTreeMap<ToolId, ToolStatus>,
     telemetry: SystemTelemetry,
+    #[serde(default)]
+    ai_apps: Vec<AiAppStatus>,
 }
 
 fn main() {
@@ -36,7 +38,14 @@ fn main() {
     let renderer = CanvasRenderer::new();
     let started = std::time::Instant::now();
     for s in &scenarios {
-        let img = renderer.render_at(&s.tools, &s.telemetry, &s.profile, s.anim_tick, s.now);
+        let img = renderer.render_with_apps(
+            &s.tools,
+            &s.telemetry,
+            &s.ai_apps,
+            &s.profile,
+            s.anim_tick,
+            s.now,
+        );
         img.save(out_dir.join(format!("{}.png", s.name)))
             .expect("save png");
     }

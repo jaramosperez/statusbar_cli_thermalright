@@ -9,7 +9,8 @@ use serde_json::{json, Value};
 use statusbar::collectors::ToolCollector;
 use statusbar::engine::{Engine, EngineConfig};
 use statusbar::models::{
-    ActivityState, ConnectionState, OutputMode, SystemTelemetry, ToolId, ToolStatus,
+    ActivityState, AiAppId, AiAppStatus, ConnectionState, OutputMode, SystemTelemetry, ToolId,
+    ToolStatus,
 };
 use statusbar::usb::{FrameTransport, UsbTransportError};
 
@@ -103,6 +104,12 @@ fn harness() -> Harness {
             available: true,
             cpu_percent: Some(12.5),
             ..Default::default()
+        })),
+        ai_apps: Some(Box::new(|| {
+            vec![AiAppStatus {
+                app: AiAppId::Codex,
+                ..Default::default()
+            }]
         })),
         usb_factory: Box::new(move |_| {
             if *avail.lock().unwrap() {
@@ -251,6 +258,22 @@ fn api_routes_match_the_python_server() {
     let mut buf = vec![0u8; 64];
     std::io::Read::read_exact(&mut stream, &mut buf).unwrap();
     assert!(buf.starts_with(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "));
+}
+
+#[test]
+fn ai_apps_reach_the_state_api_only_when_present() {
+    let h = harness();
+    let c = client();
+    let state = || -> Value {
+        c.get(format!("{}/api/state", h.base))
+            .send()
+            .unwrap()
+            .json()
+            .unwrap()
+    };
+    assert!(state().get("ai_apps").is_none());
+    h.engine.poll_collectors_once();
+    assert_eq!(state()["ai_apps"][0]["app"], "codex");
 }
 
 #[test]

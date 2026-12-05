@@ -1,13 +1,18 @@
 //! Collector trait, shared degradation helpers, and concrete collector modules.
 
+pub mod ai_apps;
 pub mod antigravity;
 pub mod antigravity_ls;
 pub mod antigravity_quota;
 pub mod claude;
+pub mod codex;
 pub mod cursor;
 pub mod gpu;
+pub mod grok;
 pub mod local_insights;
+pub mod local_llm;
 pub mod network;
+pub mod opencode;
 pub mod simulator;
 pub mod telemetry;
 

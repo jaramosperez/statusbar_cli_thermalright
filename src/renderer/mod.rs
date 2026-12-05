@@ -10,7 +10,9 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use image::RgbImage;
 
-use crate::models::{DashboardProfile, LayoutMode, SystemTelemetry, ToolId, ToolStatus};
+use crate::models::{
+    AiAppStatus, DashboardProfile, LayoutMode, SystemTelemetry, ToolId, ToolStatus,
+};
 use crate::renderer::cards::{render_focus, render_hybrid, render_overview, IconCache};
 use crate::renderer::dashboard::render_dashboard_at;
 use crate::renderer::pixels::FontEngine;
@@ -57,6 +59,19 @@ impl CanvasRenderer {
         anim_tick: u64,
         now: DateTime<Utc>,
     ) -> RgbImage {
+        self.render_with_apps(tools, telemetry, &[], profile, anim_tick, now)
+    }
+
+    /// Like `render_at`, plus the AI applications that are not `ToolId`s (dashboard only).
+    pub fn render_with_apps(
+        &self,
+        tools: &BTreeMap<ToolId, ToolStatus>,
+        telemetry: &SystemTelemetry,
+        apps: &[AiAppStatus],
+        profile: &DashboardProfile,
+        anim_tick: u64,
+        now: DateTime<Utc>,
+    ) -> RgbImage {
         let (fonts, icons) = (&self.fonts, &self.icons);
         match profile.layout {
             LayoutMode::Terminal => {
@@ -68,7 +83,7 @@ impl CanvasRenderer {
                 render_hybrid(fonts, icons, tools, telemetry, profile, anim_tick, now)
             }
             LayoutMode::Dashboard => {
-                render_dashboard_at(fonts, tools, telemetry, profile, anim_tick, now)
+                render_dashboard_at(fonts, tools, telemetry, apps, profile, anim_tick, now)
             }
         }
     }

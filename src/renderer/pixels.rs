@@ -37,6 +37,8 @@ pub struct TerminalPalette {
     pub badge_claude: Color,
     pub badge_cursor: Color,
     pub badge_antigravity: Color,
+    /// OpenCode on the dashboard.
+    pub teal: Color,
 }
 
 impl TerminalPalette {
@@ -76,6 +78,7 @@ pub const DARK_CLI: TerminalPalette = TerminalPalette {
     badge_claude: [232, 139, 56],
     badge_cursor: [91, 155, 248],
     badge_antigravity: [168, 130, 250],
+    teal: [110, 220, 190],
 };
 
 pub const WHITE_CLI: TerminalPalette = TerminalPalette {
@@ -105,6 +108,7 @@ pub const WHITE_CLI: TerminalPalette = TerminalPalette {
     badge_claude: [224, 122, 46],
     badge_cursor: [59, 130, 246],
     badge_antigravity: [139, 92, 246],
+    teal: [13, 148, 136],
 };
 
 const SPRITE_CLAUDE: [&str; 8] = [
@@ -229,7 +233,7 @@ pub fn bar_colors(percent: Option<f64>, pal: &TerminalPalette) -> (Color, Color)
 }
 
 /// Integer blend a -> b by num/den (identical rounding to the Python renderer).
-fn mix(a: Color, b: Color, num: i64, den: i64) -> Color {
+pub(crate) fn mix(a: Color, b: Color, num: i64, den: i64) -> Color {
     std::array::from_fn(|c| ((i64::from(a[c]) * (den - num) + i64::from(b[c]) * num) / den) as u8)
 }
 
