@@ -2,8 +2,10 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::str::FromStr;
+use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
+use image::RgbImage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
@@ -564,6 +566,31 @@ pub struct EventPayload {
     pub csrf_token: Option<String>,
     pub transcript_path: Option<String>,
     pub conversation_id: Option<String>,
+}
+
+/// Whether the shown media is playing or held in pause.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackState {
+    Playing,
+    Paused,
+}
+
+/// What the Windows media controls report as playing (dashboard bottom block).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NowPlaying {
+    /// Display label: "Spotify", "Amazon Music", "Edge", "Chrome", ...
+    pub app: String,
+    pub title: String,
+    pub artist: Option<String>,
+    pub state: PlaybackState,
+    /// Position at `sampled_at`, in seconds.
+    pub position_sec: Option<f64>,
+    pub duration_sec: Option<f64>,
+    pub sampled_at: DateTime<Utc>,
+    /// Cover already scaled to 82x82; never serialized.
+    #[serde(skip)]
+    pub cover: Option<Arc<RgbImage>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
