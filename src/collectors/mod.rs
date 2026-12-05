@@ -7,6 +7,7 @@ pub mod claude;
 pub mod codex;
 pub mod cursor;
 pub mod gpu;
+pub mod grok;
 pub mod local_insights;
 pub mod local_llm;
 pub mod network;
