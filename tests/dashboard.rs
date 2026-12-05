@@ -6,8 +6,9 @@ use std::sync::Arc;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use image::RgbImage;
 use statusbar::models::{
-    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, LayoutMode, NowPlaying,
-    PlaybackState, QuotaWindow, SystemTelemetry, ThemeMode, ToolId, ToolStatus,
+    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, GithubActivity,
+    LayoutMode, NowPlaying, PlaybackState, QuotaWindow, SystemTelemetry, ThemeMode, ToolId,
+    ToolStatus,
 };
 use statusbar::renderer::dashboard::{
     format_gib_pair, format_rate, select_ai_rows, tint_color, AiRow, DASHBOARD_DARK,
@@ -204,6 +205,7 @@ fn render_apps(tools: &BTreeMap<ToolId, ToolStatus>, apps: &[AiAppStatus], tick:
         &SystemTelemetry::default(),
         apps,
         None,
+        None,
         &profile(),
         tick,
         now(),
@@ -323,6 +325,7 @@ fn render_media(media: Option<&NowPlaying>) -> RgbImage {
         &SystemTelemetry::default(),
         &[],
         media,
+        None,
         &profile(),
         0,
         now(),
@@ -425,4 +428,69 @@ fn header_and_llm_section_names() {
         lit(150, 175, 8, 28),
         "WORKSTATION reaches past where MI PANEL ended"
     );
+}
+
+fn github(days: usize, level: u8, last: (i32, u32, u32)) -> GithubActivity {
+    GithubActivity {
+        total: 3036,
+        today: 6,
+        streak_days: 12,
+        levels: vec![level; days],
+        last_date: chrono::NaiveDate::from_ymd_opt(last.0, last.1, last.2).unwrap(),
+    }
+}
+
+fn render_github(gh: Option<&GithubActivity>) -> RgbImage {
+    CanvasRenderer::new().render_with_apps(
+        &BTreeMap::new(),
+        &SystemTelemetry::default(),
+        &[],
+        None,
+        gh,
+        &profile(),
+        0,
+        now(),
+    )
+}
+
+#[test]
+fn github_grid_is_right_aligned_by_weekday() {
+    // 2026-12-03 is a Thursday: last column, fifth row (Sunday on top).
+    let img = render_github(Some(&github(10, 4, (2026, 12, 3))));
+    let (x, y) = (12 + 52 * 6 + 2, 331 + 4 * 6 + 2);
+    assert_eq!(img.get_pixel(x, y).0, DASHBOARD_DARK.bar_green);
+    // Friday of that week has no data yet.
+    assert_eq!(img.get_pixel(x, y + 6).0, DASHBOARD_DARK.bg);
+    // Ten days: Sunday..Thursday of this week, then Tuesday..Saturday of the previous one.
+    let prev = |row: u32| img.get_pixel(x - 6, 331 + row * 6 + 2).0;
+    assert_eq!(prev(2), DASHBOARD_DARK.bar_green);
+    assert_eq!(prev(1), DASHBOARD_DARK.bg);
+}
+
+#[test]
+fn github_block_stays_between_rows_and_bottom() {
+    let without = render_github(None);
+    let with = render_github(Some(&github(371, 4, (2026, 12, 5))));
+    for (x, y, p) in with.enumerate_pixels() {
+        if *p != *without.get_pixel(x, y) {
+            assert!(
+                (316..372).contains(&y) && (12..=468).contains(&x),
+                "({x},{y})"
+            );
+        }
+    }
+    assert!(
+        has_color(&with, 340..468, 330..372, DASHBOARD_DARK.text),
+        "stats on the right"
+    );
+}
+
+#[test]
+fn no_github_no_block() {
+    let img = render_github(None);
+    for y in 316..372 {
+        for x in 0..480 {
+            assert_eq!(img.get_pixel(x, y).0, DASHBOARD_DARK.bg, "({x},{y})");
+        }
+    }
 }

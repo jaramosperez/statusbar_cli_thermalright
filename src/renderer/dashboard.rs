@@ -7,8 +7,8 @@ use image::{Rgb, RgbImage};
 
 use crate::collectors::local_insights::{format_compact_tokens, format_countdown};
 use crate::models::{
-    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, NowPlaying,
-    PlaybackState, QuotaWindow, SystemTelemetry, ThemeMode, ToolId, ToolStatus,
+    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, GithubActivity,
+    NowPlaying, PlaybackState, QuotaWindow, SystemTelemetry, ThemeMode, ToolId, ToolStatus,
 };
 use crate::renderer::pixels::{
     clip_with_ellipsis, draw_hline, fill_rect, mix, to_single_line, Color, FontEngine,
@@ -729,6 +729,56 @@ fn draw_now_playing(
     }
 }
 
+const GITHUB_TOP: i32 = 316;
+const GRID_X: i32 = 12;
+const GRID_Y: i32 = 331;
+const GRID_STEP: i32 = 6;
+const GRID_CELL: i32 = 5;
+const GRID_WEEKS: i32 = 53;
+
+/// Contribution calendar (one column per week, Sunday on top, this week on the right)
+/// and the year total, today and streak.
+fn draw_github(img: &mut RgbImage, fonts: &FontEngine, gh: &GithubActivity, pal: &TerminalPalette) {
+    use chrono::Datelike;
+    draw_section(img, fonts, GITHUB_TOP, "GITHUB", pal.purple, pal);
+    let color = |level: u8| match level {
+        0 => mix(pal.bg, pal.muted, 25, 100),
+        1 => mix(pal.bg, pal.bar_green, 40, 100),
+        2 => mix(pal.bg, pal.bar_green, 60, 100),
+        3 => mix(pal.bg, pal.bar_green, 80, 100),
+        _ => pal.bar_green,
+    };
+    let last_row = gh.last_date.weekday().num_days_from_sunday() as i32;
+    let n = gh.levels.len() as i32;
+    for (i, &level) in gh.levels.iter().enumerate() {
+        let pos = (GRID_WEEKS - 1) * 7 + last_row - (n - 1 - i as i32);
+        if pos < 0 {
+            continue;
+        }
+        let (col, row) = (pos / 7, pos % 7);
+        let x = GRID_X + col * GRID_STEP;
+        let y = GRID_Y + row * GRID_STEP;
+        fill_rect(
+            img,
+            x,
+            y,
+            x + GRID_CELL - 1,
+            y + GRID_CELL - 1,
+            color(level),
+        );
+    }
+    let stats_x = GRID_X + GRID_WEEKS * GRID_STEP + 12;
+    let lines = [
+        (format!("{} / año", gh.total), pal.text),
+        (format!("hoy {}", gh.today), pal.bar_green),
+        (format!("racha {}d", gh.streak_days), pal.muted),
+    ];
+    for (k, (text, c)) in lines.iter().enumerate() {
+        let y = GRID_Y - 3 + 13 * k as i32;
+        fonts.draw_text_clipped(img, stats_x, y, text, 12.0, true, *c, RIGHT - stats_x);
+    }
+}
+
 /// Render the dashboard at a fixed instant (deterministic for tests).
 #[allow(clippy::too_many_arguments)]
 pub fn render_dashboard_at(
@@ -737,6 +787,7 @@ pub fn render_dashboard_at(
     telemetry: &SystemTelemetry,
     apps: &[AiAppStatus],
     media: Option<&NowPlaying>,
+    github: Option<&GithubActivity>,
     profile: &DashboardProfile,
     anim_tick: u64,
     now: DateTime<Utc>,
@@ -755,6 +806,9 @@ pub fn render_dashboard_at(
     for (i, row) in rows.iter().enumerate() {
         let y = AI_ROW_TOP + AI_ROW_STEP * i as i32;
         draw_ai_block(&mut img, fonts, y, row, profile, anim_tick, now, pal);
+    }
+    if let Some(gh) = github {
+        draw_github(&mut img, fonts, gh, pal);
     }
     if let Some(media) = media {
         draw_now_playing(&mut img, fonts, media, now, pal);

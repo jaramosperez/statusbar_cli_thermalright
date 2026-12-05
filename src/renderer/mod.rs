@@ -11,7 +11,8 @@ use chrono::{DateTime, Utc};
 use image::RgbImage;
 
 use crate::models::{
-    AiAppStatus, DashboardProfile, LayoutMode, NowPlaying, SystemTelemetry, ToolId, ToolStatus,
+    AiAppStatus, DashboardProfile, GithubActivity, LayoutMode, NowPlaying, SystemTelemetry, ToolId,
+    ToolStatus,
 };
 use crate::renderer::cards::{render_focus, render_hybrid, render_overview, IconCache};
 use crate::renderer::dashboard::render_dashboard_at;
@@ -59,7 +60,7 @@ impl CanvasRenderer {
         anim_tick: u64,
         now: DateTime<Utc>,
     ) -> RgbImage {
-        self.render_with_apps(tools, telemetry, &[], None, profile, anim_tick, now)
+        self.render_with_apps(tools, telemetry, &[], None, None, profile, anim_tick, now)
     }
 
     /// Like `render_at`, plus the AI applications that are not `ToolId`s and what is
@@ -71,6 +72,7 @@ impl CanvasRenderer {
         telemetry: &SystemTelemetry,
         apps: &[AiAppStatus],
         media: Option<&NowPlaying>,
+        github: Option<&GithubActivity>,
         profile: &DashboardProfile,
         anim_tick: u64,
         now: DateTime<Utc>,
@@ -86,7 +88,7 @@ impl CanvasRenderer {
                 render_hybrid(fonts, icons, tools, telemetry, profile, anim_tick, now)
             }
             LayoutMode::Dashboard => render_dashboard_at(
-                fonts, tools, telemetry, apps, media, profile, anim_tick, now,
+                fonts, tools, telemetry, apps, media, github, profile, anim_tick, now,
             ),
         }
     }

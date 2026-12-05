@@ -793,6 +793,7 @@ impl Engine {
             &telemetry,
             &apps,
             media.as_ref(),
+            None,
             &profile,
             tick,
             Utc::now(),
