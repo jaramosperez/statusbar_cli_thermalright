@@ -7,8 +7,8 @@ use image::{Rgb, RgbImage};
 
 use crate::collectors::local_insights::{format_compact_tokens, format_countdown};
 use crate::models::{
-    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, NowPlaying,
-    PlaybackState, QuotaWindow, SystemTelemetry, ThemeMode, ToolId, ToolStatus,
+    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, GithubActivity,
+    NowPlaying, PlaybackState, QuotaWindow, SystemTelemetry, ThemeMode, ToolId, ToolStatus,
 };
 use crate::renderer::pixels::{
     clip_with_ellipsis, draw_hline, fill_rect, mix, to_single_line, Color, FontEngine,
@@ -49,6 +49,10 @@ fn draw_right(img: &mut RgbImage, fonts: &FontEngine, y: i32, text: &str, size: 
     let width = fonts.measure_text(text, size, true);
     fonts.draw_text(img, RIGHT - width, y, text, size, true, color);
 }
+
+pub const TITLE: &str = "WORKSTATION";
+/// AI applications shown in the LLM section.
+pub const AI_ROWS: usize = 2;
 
 /// Dark theme of the dashboard: the terminal palette with bright grays, readable on the
 /// panel in daylight (the terminal view and Python keep `DARK_CLI`).
@@ -176,8 +180,8 @@ fn draw_section(
 fn draw_header(img: &mut RgbImage, fonts: &FontEngine, now: DateTime<Utc>, pal: &TerminalPalette) {
     draw_hline(img, 12, 22, 17, pal.divider);
     fonts.draw_text(img, 26, 8, "|", 16.0, true, pal.muted);
-    fonts.draw_text(img, 40, 6, "MI PANEL", 21.0, true, pal.coral);
-    let title_end = 40 + fonts.measure_text("MI PANEL", 21.0, true);
+    fonts.draw_text(img, 40, 6, TITLE, 21.0, true, pal.coral);
+    let title_end = 40 + fonts.measure_text(TITLE, 21.0, true);
     fonts.draw_text(img, title_end + 8, 8, "|", 16.0, true, pal.muted);
 
     let clock = now.with_timezone(&Local).format("%H:%M").to_string();
@@ -364,7 +368,7 @@ pub fn select_ai_rows<'a>(
         })
         .collect();
     rows.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.rank().cmp(&b.1.rank())));
-    rows.into_iter().take(3).map(|(_, row)| row).collect()
+    rows.into_iter().take(AI_ROWS).map(|(_, row)| row).collect()
 }
 
 fn app_color(app: AiAppId, pal: &TerminalPalette) -> Color {
@@ -684,7 +688,9 @@ fn draw_now_playing(
         fill_rect(img, icon_x + 6, 388, icon_x + 8, 397, pal.muted);
         app_w = icon_x - 8 - MEDIA_X;
     }
-    fonts.draw_text_clipped(img, MEDIA_X, 386, &media.app, 13.0, true, color, app_w);
+    crate::renderer::media_icons::media_icon(&media.app).draw(img, MEDIA_X, 385);
+    let name_x = MEDIA_X + 18;
+    fonts.draw_text_clipped(img, name_x, 386, &media.app, 13.0, true, color, app_w - 18);
     fonts.draw_text_clipped(
         img,
         MEDIA_X,
@@ -725,6 +731,64 @@ fn draw_now_playing(
     }
 }
 
+const GITHUB_TOP: i32 = 316;
+const GRID_X: i32 = 12;
+const GRID_Y: i32 = 331;
+const GRID_STEP: i32 = 6;
+const GRID_CELL: i32 = 5;
+const GRID_WEEKS: i32 = 53;
+
+/// Contribution calendar (one column per week, Sunday on top, this week on the right)
+/// and the year total, today and streak.
+fn draw_github(
+    img: &mut RgbImage,
+    fonts: &FontEngine,
+    gh: &GithubActivity,
+    now: DateTime<Utc>,
+    pal: &TerminalPalette,
+) {
+    use chrono::Datelike;
+    draw_section(img, fonts, GITHUB_TOP, "GITHUB", pal.purple, pal);
+    let color = |level: u8| match level {
+        0 => mix(pal.bg, pal.muted, 25, 100),
+        1 => mix(pal.bg, pal.bar_green, 40, 100),
+        2 => mix(pal.bg, pal.bar_green, 60, 100),
+        3 => mix(pal.bg, pal.bar_green, 80, 100),
+        _ => pal.bar_green,
+    };
+    let last_row = gh.last_date.weekday().num_days_from_sunday() as i32;
+    let n = gh.levels.len() as i32;
+    for (i, &level) in gh.levels.iter().enumerate() {
+        let pos = (GRID_WEEKS - 1) * 7 + last_row - (n - 1 - i as i32);
+        if pos < 0 {
+            continue;
+        }
+        let (col, row) = (pos / 7, pos % 7);
+        let x = GRID_X + col * GRID_STEP;
+        let y = GRID_Y + row * GRID_STEP;
+        fill_rect(
+            img,
+            x,
+            y,
+            x + GRID_CELL - 1,
+            y + GRID_CELL - 1,
+            color(level),
+        );
+    }
+    let stats_x = GRID_X + GRID_WEEKS * GRID_STEP + 12;
+    let (today, streak) =
+        crate::collectors::github::today_and_streak(gh, now.with_timezone(&Local).date_naive());
+    let lines = [
+        (format!("{} / año", gh.total), pal.text),
+        (format!("hoy {today}"), pal.bar_green),
+        (format!("racha {streak}d"), pal.muted),
+    ];
+    for (k, (text, c)) in lines.iter().enumerate() {
+        let y = GRID_Y - 3 + 13 * k as i32;
+        fonts.draw_text_clipped(img, stats_x, y, text, 12.0, true, *c, RIGHT - stats_x);
+    }
+}
+
 /// Render the dashboard at a fixed instant (deterministic for tests).
 #[allow(clippy::too_many_arguments)]
 pub fn render_dashboard_at(
@@ -733,6 +797,7 @@ pub fn render_dashboard_at(
     telemetry: &SystemTelemetry,
     apps: &[AiAppStatus],
     media: Option<&NowPlaying>,
+    github: Option<&GithubActivity>,
     profile: &DashboardProfile,
     anim_tick: u64,
     now: DateTime<Utc>,
@@ -746,11 +811,14 @@ pub fn render_dashboard_at(
     draw_pc(&mut img, fonts, telemetry, pal);
     let rows = select_ai_rows(tools, apps, profile, now);
     if !rows.is_empty() {
-        draw_section(&mut img, fonts, 175, "IA · CONTEXTO", pal.blue_label, pal);
+        draw_section(&mut img, fonts, 175, "LLM · CTX", pal.blue_label, pal);
     }
     for (i, row) in rows.iter().enumerate() {
         let y = AI_ROW_TOP + AI_ROW_STEP * i as i32;
         draw_ai_block(&mut img, fonts, y, row, profile, anim_tick, now, pal);
+    }
+    if let Some(gh) = github {
+        draw_github(&mut img, fonts, gh, now, pal);
     }
     if let Some(media) = media {
         draw_now_playing(&mut img, fonts, media, now, pal);

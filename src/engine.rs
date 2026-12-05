@@ -24,6 +24,7 @@ use crate::collectors::ai_apps::{AiAppsCollector, AiAppsPoll};
 use crate::collectors::antigravity::AntigravityCollector;
 use crate::collectors::claude::ClaudeCodeCollector;
 use crate::collectors::cursor::CursorCollector;
+use crate::collectors::github::{GithubCollector, GithubPoll};
 use crate::collectors::media::{MediaCollector, MediaPoll};
 use crate::collectors::simulator::StateSimulator;
 use crate::collectors::telemetry::SystemTelemetryCollector;
@@ -34,8 +35,9 @@ use crate::config::{
 };
 use crate::models::{
     apply_thinking_watchdog, truncate_text, ActivityState, AiAppStatus, CollectorDiagnostic,
-    DashboardProfile, HealthResponse, LayoutMode, NowPlaying, OutputMode, SimulationState,
-    StateSnapshot, SystemTelemetry, ToolId, ToolStatus, TransportHealth, ValidationError,
+    DashboardProfile, GithubActivity, HealthResponse, LayoutMode, NowPlaying, OutputMode,
+    SimulationState, StateSnapshot, SystemTelemetry, ToolId, ToolStatus, TransportHealth,
+    ValidationError,
 };
 use crate::preview_window::PreviewWindow;
 use crate::renderer::CanvasRenderer;
@@ -64,6 +66,8 @@ pub struct EngineConfig {
     pub ai_apps: Option<AiAppsPoll>,
     /// Windows media sessions, polled with the telemetry while the layout is dashboard.
     pub media: Option<MediaPoll>,
+    /// GitHub calendar (cached 30 min inside), polled with media while the layout is dashboard.
+    pub github: Option<GithubPoll>,
     pub usb_factory: UsbFactory,
     pub fast_poll: Duration,
     pub slow_poll: Duration,
@@ -92,6 +96,10 @@ impl EngineConfig {
                 let mut media = MediaCollector::default();
                 Some(Box::new(move || media.poll(Utc::now())))
             },
+            github: {
+                let mut github = GithubCollector::default();
+                Some(Box::new(move || github.poll(Instant::now())))
+            },
             usb_factory: Box::new(|p: &DashboardProfile| {
                 ThermalrightUsbTransport::new(p.usb_vid, p.usb_pid, p.usb_format)
                     .map(|t| Box::new(t) as Box<dyn FrameTransport>)
@@ -110,6 +118,7 @@ struct Shared {
     telemetry: SystemTelemetry,
     ai_apps: Vec<AiAppStatus>,
     now_playing: Option<NowPlaying>,
+    github: Option<GithubActivity>,
     simulation: SimulationState,
     health: TransportHealth,
     poll_errors: BTreeMap<String, (String, DateTime<Utc>)>,
@@ -145,6 +154,7 @@ struct Inner {
     telemetry: Option<Mutex<TelemetryPoll>>,
     ai_apps: Option<Mutex<AiAppsPoll>>,
     media: Option<Mutex<MediaPoll>>,
+    github: Option<Mutex<GithubPoll>>,
     usb_factory: UsbFactory,
     simulator: StateSimulator,
     profile_path: Option<PathBuf>,
@@ -230,6 +240,7 @@ impl Engine {
                 telemetry: SystemTelemetry::default(),
                 ai_apps: Vec::new(),
                 now_playing: None,
+                github: None,
                 simulation: SimulationState::default(),
                 health,
                 poll_errors: BTreeMap::new(),
@@ -253,6 +264,7 @@ impl Engine {
             telemetry: cfg.telemetry.map(Mutex::new),
             ai_apps: cfg.ai_apps.map(Mutex::new),
             media: cfg.media.map(Mutex::new),
+            github: cfg.github.map(Mutex::new),
             usb_factory: cfg.usb_factory,
             simulator: StateSimulator,
             profile_path: cfg.profile_path,
@@ -327,6 +339,17 @@ impl Engine {
                         me.run_poll("media", || me.poll_media());
                         telemetry
                     })
+                }),
+            ));
+        }
+        if self.inner.github.is_some() {
+            // Own thread: `gh` can take seconds (or hang until killed) and must never delay
+            // the PC telemetry. The collector caches for 30 min, so this tick is cheap.
+            let me = self.clone();
+            threads.push(spawn(
+                "poll-github".into(),
+                Box::new(move || {
+                    me.poll_loop("github", Duration::from_secs(60), || me.poll_github())
                 }),
             ));
         }
@@ -554,6 +577,7 @@ impl Engine {
             simulation: st.simulation.clone(),
             ai_apps: st.ai_apps.clone(),
             now_playing: st.now_playing.clone(),
+            github: st.github.clone(),
         }
     }
 
@@ -712,6 +736,22 @@ impl Engine {
         Ok(())
     }
 
+    fn poll_github(&self) -> Result<(), String> {
+        let Some(p) = &self.inner.github else {
+            return Ok(());
+        };
+        if lock(&self.inner.state).profile.layout != LayoutMode::Dashboard {
+            return Ok(());
+        }
+        let github = {
+            let mut poll = lock(p);
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut *poll))
+                .map_err(|p| panic_message(&p))?
+        };
+        lock(&self.inner.state).github = github;
+        Ok(())
+    }
+
     /// Run one poll, recording/logging failures only on transitions.
     fn run_poll(&self, key: &str, poll: impl FnOnce() -> Result<(), String>) {
         match poll() {
@@ -742,6 +782,7 @@ impl Engine {
         self.run_poll("telemetry", || self.poll_telemetry());
         self.run_poll("ai_apps", || self.poll_ai_apps());
         self.run_poll("media", || self.poll_media());
+        self.run_poll("github", || self.poll_github());
         self.save_state_cache(&mut lock(&self.inner.state), true);
     }
 
@@ -757,7 +798,7 @@ impl Engine {
     /// Render one frame, publish it, and push it to USB in direct-hardware mode.
     pub fn render_once(&self, force_usb: bool) {
         let mut rs = lock(&self.inner.render);
-        let (tools, telemetry, apps, media, profile, fps, tick, forced) = {
+        let (tools, telemetry, apps, media, github, profile, fps, tick, forced) = {
             let mut st = lock(&self.inner.state);
             let tools = self.effective_tools(&mut st);
             // On the dashboard, a thinking OpenCode/Codex row animates too.
@@ -781,6 +822,7 @@ impl Engine {
                 st.telemetry.clone(),
                 st.ai_apps.clone(),
                 st.now_playing.clone(),
+                st.github.clone(),
                 st.profile.clone(),
                 fps,
                 tick,
@@ -793,6 +835,7 @@ impl Engine {
             &telemetry,
             &apps,
             media.as_ref(),
+            github.as_ref(),
             &profile,
             tick,
             Utc::now(),

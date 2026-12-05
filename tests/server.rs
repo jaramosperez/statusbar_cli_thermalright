@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use statusbar::collectors::ToolCollector;
 use statusbar::engine::{Engine, EngineConfig};
 use statusbar::models::{
-    ActivityState, AiAppId, AiAppStatus, ConnectionState, NowPlaying, OutputMode, PlaybackState,
-    SystemTelemetry, ToolId, ToolStatus,
+    ActivityState, AiAppId, AiAppStatus, ConnectionState, GithubActivity, NowPlaying, OutputMode,
+    PlaybackState, SystemTelemetry, ToolId, ToolStatus,
 };
 use statusbar::usb::{FrameTransport, UsbTransportError};
 
@@ -82,6 +82,10 @@ struct Harness {
 }
 
 fn harness() -> Harness {
+    harness_with(None)
+}
+
+fn harness_with(github: Option<statusbar::collectors::github::GithubPoll>) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let events = Arc::new(Mutex::new(Vec::new()));
     let usb = Arc::new(Mutex::new(UsbLog::default()));
@@ -123,6 +127,15 @@ fn harness() -> Harness {
                 cover: Some(Arc::new(RgbImage::new(82, 82))),
             })
         })),
+        github: github.or(Some(Box::new(|| {
+            Some(GithubActivity {
+                total: 3036,
+                today: 6,
+                streak_days: 3,
+                levels: vec![1, 2],
+                last_date: chrono::NaiveDate::from_ymd_opt(2026, 12, 5).unwrap(),
+            })
+        }))),
         usb_factory: Box::new(move |_| {
             if *avail.lock().unwrap() {
                 Ok(Box::new(FakeUsb(u.clone())) as Box<dyn FrameTransport>)
@@ -318,6 +331,22 @@ fn now_playing_reaches_the_state_api_without_cover() {
 }
 
 #[test]
+fn github_reaches_the_state_api() {
+    let h = harness();
+    h.engine
+        .update_profile(&json!({"layout": "dashboard"}))
+        .unwrap();
+    h.engine.poll_collectors_once();
+    let state: Value = client()
+        .get(format!("{}/api/state", h.base))
+        .send()
+        .unwrap()
+        .json()
+        .unwrap();
+    assert_eq!(state["github"]["total"], 3036);
+}
+
+#[test]
 fn local_only_guard_rejects_rebinding_and_csrf() {
     let h = harness();
     let c = client();
@@ -414,4 +443,24 @@ fn background_loops_poll_and_stop() {
     let started = std::time::Instant::now();
     h.engine.stop();
     assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn github_runs_on_its_own_thread() {
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let s2 = seen.clone();
+    let h = harness_with(Some(Box::new(move || {
+        let name = std::thread::current().name().unwrap_or("").to_string();
+        s2.lock().unwrap().push(name);
+        None
+    })));
+    h.engine
+        .update_profile(&json!({"layout": "dashboard"}))
+        .unwrap();
+    h.engine.start();
+    std::thread::sleep(Duration::from_millis(400));
+    h.engine.stop();
+    let names = seen.lock().unwrap().clone();
+    assert!(!names.is_empty());
+    assert!(names.iter().all(|n| n == "poll-github"), "{names:?}");
 }

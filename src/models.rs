@@ -568,6 +568,17 @@ pub struct EventPayload {
     pub conversation_id: Option<String>,
 }
 
+/// GitHub contributions of the last year (dashboard).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GithubActivity {
+    pub total: u32,
+    pub today: u32,
+    pub streak_days: u32,
+    /// Level 0..=4 per day, oldest first, ending on `last_date`.
+    pub levels: Vec<u8>,
+    pub last_date: chrono::NaiveDate,
+}
+
 /// Whether the shown media is playing or held in pause.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -604,6 +615,9 @@ pub struct StateSnapshot {
     /// What is playing (dashboard only; the cover is never serialized).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub now_playing: Option<NowPlaying>,
+    /// GitHub contributions (dashboard only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<GithubActivity>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

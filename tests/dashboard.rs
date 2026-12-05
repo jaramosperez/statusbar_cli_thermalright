@@ -6,12 +6,14 @@ use std::sync::Arc;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use image::RgbImage;
 use statusbar::models::{
-    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, LayoutMode, NowPlaying,
-    PlaybackState, QuotaWindow, SystemTelemetry, ThemeMode, ToolId, ToolStatus,
+    ActivityState, AiAppId, AiAppStatus, ConnectionState, DashboardProfile, GithubActivity,
+    LayoutMode, NowPlaying, PlaybackState, QuotaWindow, SystemTelemetry, ThemeMode, ToolId,
+    ToolStatus,
 };
 use statusbar::renderer::dashboard::{
     format_gib_pair, format_rate, select_ai_rows, tint_color, AiRow, DASHBOARD_DARK,
 };
+use statusbar::renderer::media_icons::{media_icon, ICON_SIZE};
 use statusbar::renderer::pixels::{DARK_CLI, WHITE_CLI};
 use statusbar::renderer::CanvasRenderer;
 
@@ -204,6 +206,7 @@ fn render_apps(tools: &BTreeMap<ToolId, ToolStatus>, apps: &[AiAppStatus], tick:
         &SystemTelemetry::default(),
         apps,
         None,
+        None,
         &profile(),
         tick,
         now(),
@@ -211,7 +214,7 @@ fn render_apps(tools: &BTreeMap<ToolId, ToolStatus>, apps: &[AiAppStatus], tick:
 }
 
 #[test]
-fn rows_are_the_three_most_recent_within_a_day() {
+fn rows_are_the_two_most_recent_within_a_day() {
     let tools = claude(|st| {
         st.activity = ActivityState::Idle;
         st.details.last_activity_at = Some(now() - Duration::minutes(30));
@@ -224,7 +227,7 @@ fn rows_are_the_three_most_recent_within_a_day() {
     ];
     let rows = select_ai_rows(&tools, &apps, &profile(), now());
     let names: Vec<_> = rows.iter().map(row_name).collect();
-    assert_eq!(names, ["OpenCode", "Grok", "Claude Code"]);
+    assert_eq!(names, ["OpenCode", "Grok"]);
 }
 
 #[test]
@@ -238,7 +241,7 @@ fn thinking_and_small_clock_skew_rank_as_now() {
     let rows = select_ai_rows(&none, &apps, &profile(), now());
     assert_eq!(
         rows.iter().map(row_name).collect::<Vec<_>>(),
-        ["Codex", "Grok", "OpenCode"]
+        ["Codex", "Grok"]
     );
 }
 
@@ -269,7 +272,7 @@ fn app_context_bar_is_drawn_from_tokens() {
 }
 
 #[test]
-fn three_rows_stay_inside_their_area() {
+fn two_rows_stay_above_the_github_block() {
     let mut apps = vec![
         app(AiAppId::OpenCode, 1),
         app(AiAppId::Codex, 2),
@@ -290,7 +293,7 @@ fn three_rows_stay_inside_their_area() {
             assert_eq!(img.get_pixel(x, y).0, DARK_CLI.bg, "({x},{y})");
         }
     }
-    for y in 366..376 {
+    for y in 312..376 {
         for x in 0..480 {
             assert_eq!(img.get_pixel(x, y).0, DARK_CLI.bg, "({x},{y})");
         }
@@ -323,6 +326,7 @@ fn render_media(media: Option<&NowPlaying>) -> RgbImage {
         &SystemTelemetry::default(),
         &[],
         media,
+        None,
         &profile(),
         0,
         now(),
@@ -412,4 +416,121 @@ fn dark_dashboard_is_high_contrast_for_daylight() {
     // The rendered dark dashboard uses it: the CPU bar bracket is the bright gray.
     let img = render(&SystemTelemetry::default());
     assert!(has_color(&img, 56..68, 50..76, d.muted));
+}
+
+#[test]
+fn header_and_llm_section_names() {
+    // The new titles are wider than the old ones: the header line starts after them.
+    let img = render(&SystemTelemetry::default());
+    let lit = |x0, x1, y0, y1| {
+        (x0..x1).any(|x| (y0..y1).any(|y| img.get_pixel(x, y).0 == DASHBOARD_DARK.coral))
+    };
+    assert!(
+        lit(150, 175, 8, 28),
+        "WORKSTATION reaches past where MI PANEL ended"
+    );
+}
+
+fn github(days: usize, level: u8, last: (i32, u32, u32)) -> GithubActivity {
+    GithubActivity {
+        total: 3036,
+        today: 6,
+        streak_days: 12,
+        levels: vec![level; days],
+        last_date: chrono::NaiveDate::from_ymd_opt(last.0, last.1, last.2).unwrap(),
+    }
+}
+
+fn render_github(gh: Option<&GithubActivity>) -> RgbImage {
+    CanvasRenderer::new().render_with_apps(
+        &BTreeMap::new(),
+        &SystemTelemetry::default(),
+        &[],
+        None,
+        gh,
+        &profile(),
+        0,
+        now(),
+    )
+}
+
+#[test]
+fn github_grid_is_right_aligned_by_weekday() {
+    // 2026-12-03 is a Thursday: last column, fifth row (Sunday on top).
+    let img = render_github(Some(&github(10, 4, (2026, 12, 3))));
+    let (x, y) = (12 + 52 * 6 + 2, 331 + 4 * 6 + 2);
+    assert_eq!(img.get_pixel(x, y).0, DASHBOARD_DARK.bar_green);
+    // Friday of that week has no data yet.
+    assert_eq!(img.get_pixel(x, y + 6).0, DASHBOARD_DARK.bg);
+    // Ten days: Sunday..Thursday of this week, then Tuesday..Saturday of the previous one.
+    let prev = |row: u32| img.get_pixel(x - 6, 331 + row * 6 + 2).0;
+    assert_eq!(prev(2), DASHBOARD_DARK.bar_green);
+    assert_eq!(prev(1), DASHBOARD_DARK.bg);
+}
+
+#[test]
+fn github_block_stays_between_rows_and_bottom() {
+    let without = render_github(None);
+    let with = render_github(Some(&github(371, 4, (2026, 12, 5))));
+    for (x, y, p) in with.enumerate_pixels() {
+        if *p != *without.get_pixel(x, y) {
+            assert!(
+                (316..372).contains(&y) && (12..=468).contains(&x),
+                "({x},{y})"
+            );
+        }
+    }
+    assert!(
+        has_color(&with, 340..468, 330..372, DASHBOARD_DARK.text),
+        "stats on the right"
+    );
+}
+
+#[test]
+fn no_github_no_block() {
+    let img = render_github(None);
+    for y in 316..372 {
+        for x in 0..480 {
+            assert_eq!(img.get_pixel(x, y).0, DASHBOARD_DARK.bg, "({x},{y})");
+        }
+    }
+}
+
+#[test]
+fn each_service_has_its_icon() {
+    let names = [
+        "Spotify",
+        "Amazon Music",
+        "YouTube",
+        "Edge",
+        "Chrome",
+        "Firefox",
+    ];
+    let generic = media_icon("Foo");
+    for (i, a) in names.iter().enumerate() {
+        let icon = media_icon(a);
+        assert!(!std::ptr::eq(icon, generic), "{a}");
+        assert!(
+            icon.rows.iter().all(|r| r.chars().count() == ICON_SIZE),
+            "{a}"
+        );
+        for b in &names[i + 1..] {
+            assert!(!std::ptr::eq(icon, media_icon(b)), "{a} vs {b}");
+        }
+    }
+    assert!(generic.rows.iter().all(|r| r.chars().count() == ICON_SIZE));
+}
+
+#[test]
+fn media_icon_sits_left_of_the_app_name() {
+    let mut t = track(PlaybackState::Playing);
+    t.app = "Spotify".into();
+    let img = render_media(Some(&t));
+    let green = media_icon("Spotify").color('g').unwrap();
+    assert!(has_color(&img, 106..120, 385..399, green));
+    for y in 385..400 {
+        for x in 120..124 {
+            assert_eq!(img.get_pixel(x, y).0, DASHBOARD_DARK.bg, "({x},{y})");
+        }
+    }
 }

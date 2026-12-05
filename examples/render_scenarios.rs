@@ -25,6 +25,8 @@ struct Scenario {
     ai_apps: Vec<AiAppStatus>,
     #[serde(default)]
     now_playing: Option<NowPlaying>,
+    #[serde(default)]
+    github: Option<statusbar::models::GithubActivity>,
     /// Image file used as the cover of `now_playing`.
     #[serde(default)]
     cover_file: Option<String>,
@@ -55,6 +57,7 @@ fn main() {
             &s.telemetry,
             &s.ai_apps,
             media.as_ref(),
+            s.github.as_ref(),
             &s.profile,
             s.anim_tick,
             s.now,
