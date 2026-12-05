@@ -24,6 +24,7 @@ use crate::collectors::ai_apps::{AiAppsCollector, AiAppsPoll};
 use crate::collectors::antigravity::AntigravityCollector;
 use crate::collectors::claude::ClaudeCodeCollector;
 use crate::collectors::cursor::CursorCollector;
+use crate::collectors::media::{MediaCollector, MediaPoll};
 use crate::collectors::simulator::StateSimulator;
 use crate::collectors::telemetry::SystemTelemetryCollector;
 use crate::collectors::ToolCollector;
@@ -33,8 +34,8 @@ use crate::config::{
 };
 use crate::models::{
     apply_thinking_watchdog, truncate_text, ActivityState, AiAppStatus, CollectorDiagnostic,
-    DashboardProfile, HealthResponse, LayoutMode, OutputMode, SimulationState, StateSnapshot,
-    SystemTelemetry, ToolId, ToolStatus, TransportHealth, ValidationError,
+    DashboardProfile, HealthResponse, LayoutMode, NowPlaying, OutputMode, SimulationState,
+    StateSnapshot, SystemTelemetry, ToolId, ToolStatus, TransportHealth, ValidationError,
 };
 use crate::preview_window::PreviewWindow;
 use crate::renderer::CanvasRenderer;
@@ -61,6 +62,8 @@ pub struct EngineConfig {
     pub telemetry: Option<TelemetryPoll>,
     /// OpenCode, Codex and Grok, polled with the telemetry.
     pub ai_apps: Option<AiAppsPoll>,
+    /// Windows media sessions, polled with the telemetry while the layout is dashboard.
+    pub media: Option<MediaPoll>,
     pub usb_factory: UsbFactory,
     pub fast_poll: Duration,
     pub slow_poll: Duration,
@@ -85,6 +88,10 @@ impl EngineConfig {
                 let mut apps = AiAppsCollector::default();
                 Some(Box::new(move || apps.poll(Utc::now())))
             },
+            media: {
+                let mut media = MediaCollector::default();
+                Some(Box::new(move || media.poll(Utc::now())))
+            },
             usb_factory: Box::new(|p: &DashboardProfile| {
                 ThermalrightUsbTransport::new(p.usb_vid, p.usb_pid, p.usb_format)
                     .map(|t| Box::new(t) as Box<dyn FrameTransport>)
@@ -102,6 +109,7 @@ struct Shared {
     tools: BTreeMap<ToolId, ToolStatus>,
     telemetry: SystemTelemetry,
     ai_apps: Vec<AiAppStatus>,
+    now_playing: Option<NowPlaying>,
     simulation: SimulationState,
     health: TransportHealth,
     poll_errors: BTreeMap<String, (String, DateTime<Utc>)>,
@@ -136,6 +144,7 @@ struct Inner {
     collectors: BTreeMap<ToolId, Mutex<Box<dyn ToolCollector>>>,
     telemetry: Option<Mutex<TelemetryPoll>>,
     ai_apps: Option<Mutex<AiAppsPoll>>,
+    media: Option<Mutex<MediaPoll>>,
     usb_factory: UsbFactory,
     simulator: StateSimulator,
     profile_path: Option<PathBuf>,
@@ -220,6 +229,7 @@ impl Engine {
                 tools,
                 telemetry: SystemTelemetry::default(),
                 ai_apps: Vec::new(),
+                now_playing: None,
                 simulation: SimulationState::default(),
                 health,
                 poll_errors: BTreeMap::new(),
@@ -242,6 +252,7 @@ impl Engine {
             collectors,
             telemetry: cfg.telemetry.map(Mutex::new),
             ai_apps: cfg.ai_apps.map(Mutex::new),
+            media: cfg.media.map(Mutex::new),
             usb_factory: cfg.usb_factory,
             simulator: StateSimulator,
             profile_path: cfg.profile_path,
@@ -300,15 +311,21 @@ impl Engine {
                 Box::new(move || me.event_worker(tid, rx)),
             ));
         }
-        if self.inner.telemetry.is_some() || self.inner.ai_apps.is_some() {
+        if self.inner.telemetry.is_some()
+            || self.inner.ai_apps.is_some()
+            || self.inner.media.is_some()
+        {
             let me = self.clone();
             let interval = self.inner.fast_poll;
             threads.push(spawn(
                 "poll-telemetry".into(),
                 Box::new(move || {
                     me.poll_loop("telemetry", interval, || {
+                        // Telemetry first: a slow media session never delays CPU/GPU.
                         me.run_poll("ai_apps", || me.poll_ai_apps());
-                        me.poll_telemetry()
+                        let telemetry = me.poll_telemetry();
+                        me.run_poll("media", || me.poll_media());
+                        telemetry
                     })
                 }),
             ));
@@ -536,6 +553,7 @@ impl Engine {
             telemetry: st.telemetry.clone(),
             simulation: st.simulation.clone(),
             ai_apps: st.ai_apps.clone(),
+            now_playing: st.now_playing.clone(),
         }
     }
 
@@ -677,6 +695,23 @@ impl Engine {
         Ok(())
     }
 
+    fn poll_media(&self) -> Result<(), String> {
+        let Some(p) = &self.inner.media else {
+            return Ok(());
+        };
+        if lock(&self.inner.state).profile.layout != LayoutMode::Dashboard {
+            lock(&self.inner.state).now_playing = None;
+            return Ok(());
+        }
+        let media = {
+            let mut poll = lock(p);
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut *poll))
+                .map_err(|p| panic_message(&p))?
+        };
+        lock(&self.inner.state).now_playing = media;
+        Ok(())
+    }
+
     /// Run one poll, recording/logging failures only on transitions.
     fn run_poll(&self, key: &str, poll: impl FnOnce() -> Result<(), String>) {
         match poll() {
@@ -706,6 +741,7 @@ impl Engine {
         }
         self.run_poll("telemetry", || self.poll_telemetry());
         self.run_poll("ai_apps", || self.poll_ai_apps());
+        self.run_poll("media", || self.poll_media());
         self.save_state_cache(&mut lock(&self.inner.state), true);
     }
 
@@ -721,7 +757,7 @@ impl Engine {
     /// Render one frame, publish it, and push it to USB in direct-hardware mode.
     pub fn render_once(&self, force_usb: bool) {
         let mut rs = lock(&self.inner.render);
-        let (tools, telemetry, apps, profile, fps, tick, forced) = {
+        let (tools, telemetry, apps, media, profile, fps, tick, forced) = {
             let mut st = lock(&self.inner.state);
             let tools = self.effective_tools(&mut st);
             // On the dashboard, a thinking OpenCode/Codex row animates too.
@@ -744,6 +780,7 @@ impl Engine {
                 tools,
                 st.telemetry.clone(),
                 st.ai_apps.clone(),
+                st.now_playing.clone(),
                 st.profile.clone(),
                 fps,
                 tick,
@@ -755,6 +792,7 @@ impl Engine {
             &tools,
             &telemetry,
             &apps,
+            media.as_ref(),
             &profile,
             tick,
             Utc::now(),

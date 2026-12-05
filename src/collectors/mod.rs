@@ -11,6 +11,7 @@ pub mod gpu;
 pub mod grok;
 pub mod local_insights;
 pub mod local_llm;
+pub mod media;
 pub mod network;
 pub mod opencode;
 pub mod simulator;

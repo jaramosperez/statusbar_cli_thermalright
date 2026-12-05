@@ -8,7 +8,9 @@ use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
-use statusbar::models::{AiAppStatus, DashboardProfile, SystemTelemetry, ToolId, ToolStatus};
+use statusbar::models::{
+    AiAppStatus, DashboardProfile, NowPlaying, SystemTelemetry, ToolId, ToolStatus,
+};
 use statusbar::renderer::CanvasRenderer;
 
 #[derive(Deserialize)]
@@ -21,6 +23,11 @@ struct Scenario {
     telemetry: SystemTelemetry,
     #[serde(default)]
     ai_apps: Vec<AiAppStatus>,
+    #[serde(default)]
+    now_playing: Option<NowPlaying>,
+    /// Image file used as the cover of `now_playing`.
+    #[serde(default)]
+    cover_file: Option<String>,
 }
 
 fn main() {
@@ -38,10 +45,16 @@ fn main() {
     let renderer = CanvasRenderer::new();
     let started = std::time::Instant::now();
     for s in &scenarios {
+        let mut media = s.now_playing.clone();
+        if let (Some(m), Some(path)) = (media.as_mut(), &s.cover_file) {
+            let bytes = std::fs::read(path).expect("read cover");
+            m.cover = statusbar::collectors::media::decode_cover(&bytes).map(std::sync::Arc::new);
+        }
         let img = renderer.render_with_apps(
             &s.tools,
             &s.telemetry,
             &s.ai_apps,
+            media.as_ref(),
             &s.profile,
             s.anim_tick,
             s.now,
