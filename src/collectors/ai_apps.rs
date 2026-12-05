@@ -83,7 +83,12 @@ impl AiAppsCollector {
         };
         if let Some(url) = provider.base_url.as_deref().and_then(metrics_url) {
             let live = (self.fetch)(&url).map(|v| parse_strata_metrics(&v));
-            apply_local(&mut status, provider.name.as_deref(), live.as_ref());
+            apply_local(
+                &mut status,
+                provider.name.as_deref(),
+                live.as_ref(),
+                provider.reply_open,
+            );
         }
         Ok(Some(status))
     }
@@ -153,7 +158,7 @@ mod tests {
              time_created INTEGER, time_updated INTEGER, data TEXT);",
         )
         .unwrap();
-        let reply = json!({"time": {"created": 1, "completed": 2},
+        let reply = json!({"time": {"created": 1},
                            "model": {"id": "qwen", "providerID": "strata"}});
         conn.execute(
             "INSERT INTO session_message VALUES ('a', 's', 'assistant', 1, 1, 1, ?1)",

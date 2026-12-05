@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Local, Timelike, Utc};
+use chrono::{DateTime, Duration, Local, Timelike, Utc};
 use image::{Rgb, RgbImage};
 
 use crate::collectors::local_insights::{format_compact_tokens, format_countdown};
@@ -336,7 +336,12 @@ pub fn select_ai_rows<'a>(
             let at = if row.thinking() {
                 now
             } else {
-                row.last_activity()?.min(now)
+                // Small clock skew counts as now; a time far ahead is not trusted.
+                let t = row.last_activity()?;
+                if t > now + Duration::minutes(5) {
+                    return None;
+                }
+                t.min(now)
             };
             (at >= since).then_some((at, row))
         })

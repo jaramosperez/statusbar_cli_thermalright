@@ -226,18 +226,28 @@ fn rows_are_the_three_most_recent_within_a_day() {
 }
 
 #[test]
-fn thinking_and_future_timestamps_rank_as_now() {
+fn thinking_and_small_clock_skew_rank_as_now() {
     let mut thinking = app(AiAppId::Codex, 600);
     thinking.thinking = true;
-    let mut future = app(AiAppId::Grok, 0);
-    future.last_activity_at = Some(now() + Duration::days(3));
-    let apps = [future, thinking, app(AiAppId::OpenCode, 2)];
+    let mut skewed = app(AiAppId::Grok, 0);
+    skewed.last_activity_at = Some(now() + Duration::minutes(2));
+    let apps = [skewed, thinking, app(AiAppId::OpenCode, 2)];
     let none = BTreeMap::new();
     let rows = select_ai_rows(&none, &apps, &profile(), now());
     assert_eq!(
         rows.iter().map(row_name).collect::<Vec<_>>(),
         ["Codex", "Grok", "OpenCode"]
     );
+}
+
+#[test]
+fn far_future_timestamp_is_not_shown() {
+    let mut future = app(AiAppId::Grok, 0);
+    future.last_activity_at = Some(now() + Duration::days(3));
+    let apps = [future, app(AiAppId::OpenCode, 2)];
+    let none = BTreeMap::new();
+    let rows = select_ai_rows(&none, &apps, &profile(), now());
+    assert_eq!(rows.iter().map(row_name).collect::<Vec<_>>(), ["OpenCode"]);
 }
 
 #[test]

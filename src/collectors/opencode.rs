@@ -15,6 +15,8 @@ pub struct OpenCodeProvider {
     pub name: Option<String>,
     pub base_url: Option<String>,
     pub context_limit: Option<u64>,
+    /// The newest reply has not completed: OpenCode is the server's client now.
+    pub reply_open: bool,
 }
 
 pub fn provider_for(config: &Value, provider_id: &str, model_id: &str) -> OpenCodeProvider {
@@ -23,6 +25,7 @@ pub fn provider_for(config: &Value, provider_id: &str, model_id: &str) -> OpenCo
         name: provider["name"].as_str().map(str::to_string),
         base_url: provider["options"]["baseURL"].as_str().map(str::to_string),
         context_limit: provider["models"][model_id]["limit"]["context"].as_u64(),
+        reply_open: false,
     }
 }
 
@@ -83,10 +86,11 @@ pub fn read_opencode(
         && created.is_some_and(|c| (now - c).num_seconds() < thinking_timeout_sec as i64);
     let model_id = newest["model"]["id"].as_str();
     let provider_id = newest["model"]["providerID"].as_str();
-    let provider = match (config, provider_id, model_id) {
+    let mut provider = match (config, provider_id, model_id) {
         (Some(cfg), Some(p), Some(m)) => provider_for(cfg, p, m),
         _ => OpenCodeProvider::default(),
     };
+    provider.reply_open = completed.is_none();
     let status = AiAppStatus {
         app: AiAppId::OpenCode,
         model: model_id.map(str::to_string),
@@ -152,6 +156,16 @@ mod tests {
         assert_eq!(s.model.as_deref(), Some("qwen4-35b-a3b-ud-q4_k_xl"));
         assert_eq!(s.last_activity_at, Some(at(2_000)));
         assert!(s.thinking);
+    }
+
+    #[test]
+    fn reply_open_follows_the_newest_reply() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db_with_rows(&dir);
+        let (_, provider) = read_opencode(&db, Some(&config()), at(9_000), 120)
+            .unwrap()
+            .unwrap();
+        assert!(provider.reply_open);
     }
 
     #[test]
