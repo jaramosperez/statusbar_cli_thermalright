@@ -44,6 +44,7 @@ pub fn app_label(app_id: &str) -> String {
         ("spotify", "Spotify"),
         ("amazonmusic", "Amazon Music"),
         ("amazon music", "Amazon Music"),
+        ("amazon.music", "Amazon Music"),
         ("msedge", "Edge"),
         ("chrome", "Chrome"),
         ("firefox", "Firefox"),
@@ -616,6 +617,8 @@ mod tests {
             app_label("AmazonMobileLLC.AmazonMusic_kc6t79cpj4tp0!AmazonMobileLLC.AmazonMusic"),
             "Amazon Music"
         );
+        // Desktop app installed from amazon.com (verified 2026-12-06).
+        assert_eq!(app_label("Amazon.Music"), "Amazon Music");
         assert_eq!(app_label("MSEdge"), "Edge");
         assert_eq!(app_label("Chrome"), "Chrome");
         assert_eq!(app_label(r"C:\Program Files\Foo\Bar.exe"), "Bar");
