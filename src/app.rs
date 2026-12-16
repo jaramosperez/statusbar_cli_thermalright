@@ -50,6 +50,7 @@ pub fn parse_local_host(value: &str) -> Result<String, String> {
 /// Serve the panel until Ctrl+C / console close / logoff / shutdown.
 pub fn run_serve(profile: Option<PathBuf>, log_level: Option<&str>, args: &ServeArgs) -> ExitCode {
     use crate::logging::{configure_logging, default_log_path, parse_level};
+    crate::os::quiet_child_errors();
     let log_path =
         (!args.no_log_file).then(|| args.log_file.clone().unwrap_or_else(default_log_path));
     let level = parse_level(log_level.unwrap_or("INFO"));

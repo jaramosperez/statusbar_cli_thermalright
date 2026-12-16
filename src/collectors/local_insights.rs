@@ -218,6 +218,9 @@ fn count_dir_entries(path: &Path) -> u32 {
 /// `timeout`; a command still running at the deadline is killed.
 fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Option<(String, String)> {
     use std::process::Stdio;
+    if crate::os::shutting_down() {
+        return None;
+    }
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     let mut child = cmd
@@ -1565,5 +1568,22 @@ mod recent_activity_tests {
         inspect_claude_recent_activity(Some(&root), now);
         assert!(!RECENT_FILE_CACHE.lock().unwrap().contains_key(&path));
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod shutdown_tests {
+    use super::*;
+
+    #[test]
+    fn no_child_process_while_windows_shuts_down() {
+        let mut ok = Command::new("cmd");
+        ok.args(["/c", "echo", "hi"]);
+        assert!(run_with_timeout(&mut ok, Duration::from_secs(5)).is_some());
+
+        let _guard = crate::os::simulate_shutdown();
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/c", "echo", "hi"]);
+        assert!(run_with_timeout(&mut cmd, Duration::from_secs(5)).is_none());
     }
 }
