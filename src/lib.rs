@@ -8,6 +8,7 @@ pub mod engine;
 pub mod hooks;
 pub mod logging;
 pub mod models;
+pub mod os;
 pub mod preview_window;
 pub mod renderer;
 pub mod server;

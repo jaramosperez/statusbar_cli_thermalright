@@ -76,6 +76,9 @@ pub fn parse_calendar(v: &Value) -> Option<GithubActivity> {
 
 /// `gh api graphql`, without a console window, killed after `GH_TIMEOUT`.
 fn gh_fetch() -> Result<Value, String> {
+    if crate::os::shutting_down() {
+        return Err("Windows is shutting down".into());
+    }
     let mut cmd = Command::new("gh");
     cmd.args(["api", "graphql", "-f", &format!("query={QUERY}")])
         .stdin(Stdio::null())
@@ -169,6 +172,13 @@ impl GithubCollector {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn gh_is_not_started_while_windows_shuts_down() {
+        let _guard = crate::os::simulate_shutdown();
+        let err = gh_fetch().unwrap_err();
+        assert!(err.contains("shutting down"), "{err}");
+    }
     use super::*;
     use serde_json::json;
     use std::sync::{Arc, Mutex};
